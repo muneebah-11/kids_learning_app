@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
 import 'urdu_haroof_screen.dart';
 import 'word_explorer_screen.dart';
+import 'package:kids_learning_app/features/modules/urdu/writing_and_tracing_screen.dart';
+import 'phonics_rhymes_screen.dart';
 
 void main() {
   runApp(const UrduHubApp());
@@ -296,39 +298,49 @@ const SizedBox(height: 14),
 
                   // CARD 3: Writing & Slate
                   _buildSubModuleCard(
-                    imagePath: 'assets/images/urdu_writing.png',
-                    badgeText: 'Tracing & Art',
-                    badgeBg: const Color(0xFFFFDDB6),
-                    badgeFg: const Color(0xFF643F00),
-                    starReward: '+35',
-                    title: 'لکھائی اور ٹریسنگ (Writing & Slate)',
-                    subtitle: 'Interactive Letter Tracing',
-                    buttonText: 'Practice Tracing →',
-                    buttonUrdu: '(مشق کریں)',
-                    buttonColor: const Color(0xFF845400),
-                    textColor: Colors.white,
-                    shadowColor: const Color(0xFF5E3B00),
-                    onTap: () => _launchModule('Writing & Slate', 35),
-                  ),
-                  const SizedBox(height: 14),
+  imagePath: 'assets/images/urdu_writing.png',
+  badgeText: 'Tracing & Art',
+  badgeBg: const Color(0xFFFFDDB6),
+  badgeFg: const Color(0xFF643F00),
+  starReward: '+35',
+  title: 'لکھائی اور ٹریسنگ (Writing & Slate)',
+  subtitle: 'Interactive Letter Tracing',
+  buttonText: 'Practice Tracing →',
+  buttonUrdu: '(مشق کریں)',
+  buttonColor: const Color(0xFF845400),
+  textColor: Colors.white,
+  shadowColor: const Color(0xFF5E3B00),
+  onTap: () {
+    // Tracing Screen par navigate karne ke liye
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const WritingAndTracingScreen()),
+    );
+  },
+),
+const SizedBox(height: 14),
 
                   // CARD 4: Phonics & Rhymes
                   _buildSubModuleCard(
-                    imagePath: 'assets/images/phonics_rhymes.png',
-                    badgeText: 'Phonics & Stories',
-                    badgeBg: const Color(0xFFC2E8FF),
-                    badgeFg: const Color(0xFF001E2C),
-                    starReward: '+50',
-                    title: 'آواز اور کہنی (Phonics & Rhymes)',
-                    subtitle: 'Audio Practice & Fun Rhymes',
-                    buttonText: 'Listen & Sing →',
-                    buttonUrdu: '(سنیں اور گائیں)',
-                    buttonColor: const Color(0xFF004D68),
-                    textColor: Colors.white,
-                    shadowColor: const Color(0xFF002B3B),
-                    onTap: () => _launchModule('Phonics & Rhymes', 50),
-                  ),
-                  const SizedBox(height: 24),
+  imagePath: 'assets/images/phonics_rhymes.png',
+  badgeText: 'Phonics & Stories',
+  badgeBg: const Color(0xFFC2E8FF),
+  badgeFg: const Color(0xFF001E2C),
+  starReward: '+50',
+  title: 'آواز اور کہانی (Phonics & Rhymes)',
+  subtitle: 'Audio Practice & Fun Rhymes',
+  buttonText: 'Listen & Sing →',
+  buttonUrdu: '(سنیں اور گائیں)',
+  buttonColor: const Color(0xFF004D68),
+  textColor: Colors.white,
+  shadowColor: const Color(0xFF002B3B),
+  onTap: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const PhonicsAndRhymesScreen()),
+    );
+  },
+),
                 ],
               ),
             ),

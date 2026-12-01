@@ -2167,10 +2167,10 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                           height: 150,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
-                            child: Image.network(
-                              'https://lh3.googleusercontent.com/aida-public/AB6AXuB37TBdDznYO6uva9ggm6IJJMsWpNqs3kEEb0zAmYqFlLUanRbZROdU8TdXZJxpTpP-igpFj3y0sUzdnYg_9VyegTBYg4PeI6njIroBfWPyDk-Hf5NV3ZkDfzYbFl8d4CZred2Fk9lJRz64paC7dVaZEL7sR1c6pfqw1vhVTchGM-kpcKlp4XQeLra_5yOzfIx0KmOumv5S1jmNXNDa0X8Qfzg6ys9lthNxYPnfTgRsq-5AV5F3tIA',
-                              fit: BoxFit.contain,
-                            ),
+                           child: Image.asset(
+  'assets/images/feedmonster.png',
+  fit: BoxFit.contain,
+),
                           ),
                         ),
                         const SizedBox(height: 10),
