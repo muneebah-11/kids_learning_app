@@ -1,1338 +1,1677 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart' as p;
+import 'package:kids_learning_app/core/database/database_helper.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const WonderKidsApp());
-}
+class _LocalizedPartText {
+  final String name;
+  final String caption;
+  final String shortDesc;
 
-class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();
-  static Database? _database;
-
-  DatabaseHelper._init();
-
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB('wonder_kids_body_parts.db');
-    return _database!;
-  }
-
-  Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = p.join(dbPath, filePath);
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _createDB,
-    );
-  }
-
-  Future _createDB(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE user_progress (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        totalStars INTEGER,
-        masteredCount INTEGER
-      )
-    ''');
-    await db.insert('user_progress', {'totalStars': 0, 'masteredCount': 0});
-  }
-
-  Future<int> getStars() async {
-    final db = await instance.database;
-    final result = await db.query('user_progress');
-    if (result.isNotEmpty) {
-      return result.first['totalStars'] as int;
-    }
-    return 0;
-  }
-
-  Future<void> updateStars(int stars) async {
-    final db = await instance.database;
-    await db.update(
-      'user_progress',
-      {'totalStars': stars},
-      where: 'id = ?',
-      whereArgs: [1],
-    );
-  }
-}
-
-class WonderKidsApp extends StatelessWidget {
-  const WonderKidsApp({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'WonderKids - Preschool Learning',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFBF9F3),
-        fontFamily: 'Rubik',
-      ),
-      home: const BodyPartsHomeScreen(),
-    );
-  }
-}
-
-class BodyPartItem {
-  final String id;
-  final String nameEn;
-  final String nameUr;
-  final String emoji;
-  final String taglineEn;
-  final String taglineUr;
-  final String speechEn;
-  final String speechUr;
-  final Color cardColor;
-
-  BodyPartItem({
-    required this.id,
-    required this.nameEn,
-    required this.nameUr,
-    required this.emoji,
-    required this.taglineEn,
-    required this.taglineUr,
-    required this.speechEn,
-    required this.speechUr,
-    required this.cardColor,
+  const _LocalizedPartText({
+    required this.name,
+    required this.caption,
+    required this.shortDesc,
   });
 }
 
-class BodyPartsHomeScreen extends StatefulWidget {
-  const BodyPartsHomeScreen({Key? key}) : super(key: key);
+class _BodyPartCardPalette {
+  final Color cardBg;
+  final Color borderColor;
+  final Color badgeBg;
+  final Color iconColor;
 
-  @override
-  State<BodyPartsHomeScreen> createState() => _BodyPartsHomeScreenState();
+  const _BodyPartCardPalette({
+    required this.cardBg,
+    required this.borderColor,
+    required this.badgeBg,
+    required this.iconColor,
+  });
 }
 
-class _BodyPartsHomeScreenState extends State<BodyPartsHomeScreen> with SingleTickerProviderStateMixin {
-  bool isPlayGroup = true;
-  int totalStars = 0;
-  bool isUrduLanguage = false;
+class _BodyPartInfo {
+  final String key;
+  final IconData icon;
+  final _LocalizedPartText en;
+  final _LocalizedPartText ur;
+  final Offset fromNorm;
+  final Offset toNorm;
+  final Alignment zoomAlignment;
+  final double zoomScale;
+  final _BodyPartCardPalette palette;
 
-  late BodyPartItem activePart;
-  final FlutterTts flutterTts = FlutterTts();
+  const _BodyPartInfo({
+    required this.key,
+    required this.icon,
+    required this.en,
+    required this.ur,
+    required this.fromNorm,
+    required this.toNorm,
+    required this.zoomAlignment,
+    required this.zoomScale,
+    required this.palette,
+  });
 
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  _LocalizedPartText byLang(String lang) => lang == 'ur' ? ur : en;
+}
 
-  final List<BodyPartItem> bodyPartsList = [
-    BodyPartItem(
-      id: 'eyes',
-      nameEn: 'Eyes',
-      nameUr: 'آنکھیں',
-      emoji: '👁️',
-      taglineEn: 'Sense of Sight',
-      taglineUr: 'دیکھنے کی حس',
-      speechEn: 'These are my Eyes! I see colors & friends!',
-      speechUr: 'یہ میری آنکھیں ہیں! میں رنگ اور دوست دیکھتا ہوں!',
-      cardColor: const Color(0xFFD0EFFF),
+class _TouchHitboxSpec {
+  final String? targetPart;
+  final Rect normRect;
+
+  const _TouchHitboxSpec({
+    required this.targetPart,
+    required this.normRect,
+  });
+}
+
+class _QuickMatchRound {
+  final String enQuestion;
+  final List<String> enOptions;
+  final String urQuestion;
+  final List<String> urOptions;
+  final int correctIndex;
+
+  const _QuickMatchRound({
+    required this.enQuestion,
+    required this.enOptions,
+    required this.urQuestion,
+    required this.urOptions,
+    required this.correctIndex,
+  });
+}
+
+class BodyPartsRecognitionScreen extends StatefulWidget {
+  final int? childId;
+  final int initialStars;
+  final ValueChanged<int>? onStarsSaved;
+  final String characterImageAsset;
+
+  const BodyPartsRecognitionScreen({
+    super.key,
+    this.childId,
+    this.initialStars = 0,
+    this.onStarsSaved,
+    this.characterImageAsset = 'assets/images/body_parts_buddy.png',
+  });
+
+  @override
+  State<BodyPartsRecognitionScreen> createState() =>
+      _BodyPartsRecognitionScreenState();
+}
+
+class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
+    with TickerProviderStateMixin {
+  static const Color _surface = Color(0xFFFBF9F3);
+  static const Color _cardLowest = Color(0xFFFFFFFF);
+  static const Color _surfaceContainerLow = Color(0xFFF5F3EE);
+  static const Color _surfaceContainerHighest = Color(0xFFE4E2DD);
+  static const Color _primary = Color(0xFF004D68);
+  static const Color _primaryContainer = Color(0xFF006689);
+  static const Color _primaryFixed = Color(0xFFC2E8FF);
+  static const Color _onPrimaryFixedVariant = Color(0xFF004D68);
+  static const Color _secondary = Color(0xFF845400);
+  static const Color _secondaryContainer = Color(0xFFFFAA1D);
+  static const Color _secondaryFixed = Color(0xFFFFDDB6);
+  static const Color _onSecondaryFixed = Color(0xFF2A1800);
+  static const Color _tertiary = Color(0xFF005229);
+  static const Color _tertiaryFixed = Color(0xFF73FDA3);
+  static const Color _tertiaryFixedDim = Color(0xFF53DF89);
+  static const Color _onTertiaryFixed = Color(0xFF00210D);
+  static const Color _error = Color(0xFFBA1A1A);
+  static const Color _errorContainer = Color(0xFFFFDAD6);
+  static const Color _onSurface = Color(0xFF1B1C19);
+  static const Color _onSurfaceVariant = Color(0xFF40484D);
+  static const Color _outlineVariant = Color(0xFFBFC8CE);
+
+  final FlutterTts _flutterTts = FlutterTts();
+  late final AudioPlayer _audioPlayer;
+  bool _isSpeaking = false;
+
+  late int _stars;
+  int? _resolvedChildId;
+  String _childGrade = 'playgroup';
+  String _currentLang = 'en';
+  String _currentGrade = 'playgroup';
+  String _activePart = 'eyes';
+  final Set<String> _earnedExploreParts = {};
+
+  late final AnimationController _starBounceCtrl;
+  late final Animation<double> _starBounceAnim;
+  late final AnimationController _pulseCtrl;
+
+  static const List<String> _challengeKeys = [
+    'nose',
+    'eyes',
+    'ears',
+    'mouth',
+    'hands',
+    'hair',
+  ];
+  int _currentChallengeIdx = 0;
+  bool _touchLocked = false;
+  String? _touchFeedbackText;
+  bool _touchFeedbackSuccess = true;
+  Offset? _tapRingPos;
+  bool? _tapRingCorrect;
+  Timer? _touchResetTimer;
+
+  static const List<String> _assembleSequence = [
+    'head',
+    'torso',
+    'arms',
+    'legs',
+  ];
+  static const Map<String, String> _assembleEmojis = {
+    'head': '😊',
+    'torso': '👕',
+    'arms': '💪',
+    'legs': '👖',
+  };
+  static const Map<String, Map<String, String>> _assembleNames = {
+    'en': {
+      'head': 'Head',
+      'torso': 'Torso',
+      'arms': 'Arms',
+      'legs': 'Legs',
+    },
+    'ur': {
+      'head': 'سر',
+      'torso': 'دھڑ',
+      'arms': 'بازو',
+      'legs': 'ٹانگیں',
+    },
+  };
+  int _assembleStepIdx = 0;
+  String? _assembleSequenceError;
+
+  static const List<_QuickMatchRound> _quickMatchRounds = [
+    _QuickMatchRound(
+      enQuestion: 'What do Knees do?',
+      enOptions: ['Bend & Run', 'Hear Music', 'Smell Flowers'],
+      urQuestion: 'گھٹنے کیا کرتے ہیں؟',
+      urOptions: ['جھکتے اور دوڑتے ہیں', 'گانے سنتے ہیں', 'خوشبو سونگھتے ہیں'],
+      correctIndex: 0,
     ),
-    BodyPartItem(
-      id: 'ears',
-      nameEn: 'Ears',
-      nameUr: 'کان',
-      emoji: '👂',
-      taglineEn: 'Hearing & Music',
-      taglineUr: 'سننے کی حس',
-      speechEn: 'These are my Ears! I hear soft songs and birds!',
-      speechUr: 'یہ میرے کان ہیں! میں گانے اور پرندے سنتا ہوں!',
-      cardColor: const Color(0xFFFFE5C4),
+    _QuickMatchRound(
+      enQuestion: 'What do Fingers do?',
+      enOptions: ['Walk & Jump', 'Hold & Write', 'See Colors'],
+      urQuestion: 'انگلیاں کیا کرتی ہیں؟',
+      urOptions: ['چلتی اور کودتی ہیں', 'پکڑتی اور لکھتی ہیں', 'رنگ دیکھتی ہیں'],
+      correctIndex: 1,
     ),
-    BodyPartItem(
-      id: 'nose',
-      nameEn: 'Nose',
-      nameUr: 'ناک',
-      emoji: '👃',
-      taglineEn: 'Sense of Smell',
-      taglineUr: 'سونگھنے کی حس',
-      speechEn: 'This is my Nose! I smell sweet cookies and flowers!',
-      speechUr: 'یہ میری ناک ہے! میں مٹھائی اور پھول سونگھتا ہوں!',
-      cardColor: const Color(0xFFE2F7E2),
+    _QuickMatchRound(
+      enQuestion: 'What do Feet do?',
+      enOptions: ['Think & Nod', 'Carry a Bag', 'Walk, Jump & Run'],
+      urQuestion: 'پاؤں کیا کرتے ہیں؟',
+      urOptions: ['سوچتے ہیں', 'بیگ اٹھاتے ہیں', 'چلتے، کودتے اور دوڑتے ہیں'],
+      correctIndex: 2,
     ),
-    BodyPartItem(
-      id: 'mouth',
-      nameEn: 'Mouth',
-      nameUr: 'منہ',
-      emoji: '👄',
-      taglineEn: 'Taste & Talk',
-      taglineUr: 'بولنے اور چکھنے کی حس',
-      speechEn: 'This is my Mouth! I smile, sing and eat yummy snacks!',
-      speechUr: 'یہ میرا منہ ہے! میں مسکراتا ہوں اور کھانا کھاتا ہوں!',
-      cardColor: const Color(0xFFFFDBE5),
+  ];
+  int _quickMatchIdx = 0;
+  bool _quickMatchDone = false;
+  String? _quickMatchFeedback;
+  bool _quickMatchFeedbackSuccess = true;
+  int? _highlightedOptionIdx;
+  int? _errorOptionIdx;
+  Timer? _quickMatchTimer;
+
+  static const Map<String, List<_BodyPartInfo>> _gradePartsData = {
+    'playgroup': [
+      _BodyPartInfo(
+        key: 'eyes',
+        icon: Icons.visibility,
+        en: _LocalizedPartText(
+          name: 'Eyes',
+          caption: 'These are my Eyes!',
+          shortDesc: 'Tap to hear: Eyes',
+        ),
+        ur: _LocalizedPartText(
+          name: 'آنکھیں',
+          caption: 'یہ میری آنکھیں ہیں!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: آنکھیں',
+        ),
+        fromNorm: Offset(88 / 360, 46 / 380),
+        toNorm: Offset(168 / 360, 88 / 380),
+        zoomAlignment: Alignment(0.0, -0.52),
+        zoomScale: 3.1,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE3F5FF),
+          borderColor: Color(0xFF7CC8F8),
+          badgeBg: Color(0xFFC2E8FF),
+          iconColor: Color(0xFF005577),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'nose',
+        icon: Icons.face,
+        en: _LocalizedPartText(
+          name: 'Nose',
+          caption: 'This is my Nose!',
+          shortDesc: 'Tap to hear: Nose',
+        ),
+        ur: _LocalizedPartText(
+          name: 'ناک',
+          caption: 'یہ میری ناک ہے!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: ناک',
+        ),
+        fromNorm: Offset(88 / 360, 178 / 380),
+        toNorm: Offset(180 / 360, 104 / 380),
+        zoomAlignment: Alignment(0.0, -0.42),
+        zoomScale: 3.4,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFFFF0D6),
+          borderColor: Color(0xFFFFC86B),
+          badgeBg: Color(0xFFFFDDB6),
+          iconColor: Color(0xFF845400),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'hands',
+        icon: Icons.front_hand,
+        en: _LocalizedPartText(
+          name: 'Hands',
+          caption: 'These are my Hands!',
+          shortDesc: 'Tap to hear: Hands',
+        ),
+        ur: _LocalizedPartText(
+          name: 'ہاتھ',
+          caption: 'یہ میرے ہاتھ ہیں!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: ہاتھ',
+        ),
+        fromNorm: Offset(88 / 360, 332 / 380),
+        toNorm: Offset(122 / 360, 215 / 380),
+        zoomAlignment: Alignment(-0.40, 0.16),
+        zoomScale: 2.8,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE3FAEC),
+          borderColor: Color(0xFF6EE7A3),
+          badgeBg: Color(0xFFC2F7D7),
+          iconColor: Color(0xFF005229),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'ears',
+        icon: Icons.hearing,
+        en: _LocalizedPartText(
+          name: 'Ears',
+          caption: 'These are my Ears!',
+          shortDesc: 'Tap to hear: Ears',
+        ),
+        ur: _LocalizedPartText(
+          name: 'کان',
+          caption: 'یہ میرے کان ہیں!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: کان',
+        ),
+        fromNorm: Offset(272 / 360, 46 / 380),
+        toNorm: Offset(214 / 360, 94 / 380),
+        zoomAlignment: Alignment(0.24, -0.50),
+        zoomScale: 3.2,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFF3E8FF),
+          borderColor: Color(0xFFC79BFF),
+          badgeBg: Color(0xFFE5CFFF),
+          iconColor: Color(0xFF4E1D95),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'mouth',
+        icon: Icons.sentiment_satisfied,
+        en: _LocalizedPartText(
+          name: 'Mouth',
+          caption: 'This is my Mouth!',
+          shortDesc: 'Tap to hear: Mouth',
+        ),
+        ur: _LocalizedPartText(
+          name: 'منہ',
+          caption: 'یہ میرا منہ ہے!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: منہ',
+        ),
+        fromNorm: Offset(272 / 360, 178 / 380),
+        toNorm: Offset(180 / 360, 120 / 380),
+        zoomAlignment: Alignment(0.0, -0.34),
+        zoomScale: 3.4,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFFFE8EE),
+          borderColor: Color(0xFFFF9EB8),
+          badgeBg: Color(0xFFFFCCD9),
+          iconColor: Color(0xFF961B44),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'hair',
+        icon: Icons.face_retouching_natural,
+        en: _LocalizedPartText(
+          name: 'Hair',
+          caption: 'This is my Hair!',
+          shortDesc: 'Tap to hear: Hair',
+        ),
+        ur: _LocalizedPartText(
+          name: 'بال',
+          caption: 'یہ میرے بال ہیں!',
+          shortDesc: 'سننے کے لیے ٹیپ کریں: بال',
+        ),
+        fromNorm: Offset(272 / 360, 332 / 380),
+        toNorm: Offset(182 / 360, 52 / 380),
+        zoomAlignment: Alignment(0.0, -0.76),
+        zoomScale: 3.0,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE6FCF5),
+          borderColor: Color(0xFF63E6BE),
+          badgeBg: Color(0xFFC3FAE8),
+          iconColor: Color(0xFF087F5B),
+        ),
+      ),
+    ],
+    'kindergarten': [
+      _BodyPartInfo(
+        key: 'head',
+        icon: Icons.psychology,
+        en: _LocalizedPartText(
+          name: 'Head',
+          caption: 'This is my Head! I think & nod!',
+          shortDesc: 'I think & nod',
+        ),
+        ur: _LocalizedPartText(
+          name: 'سر',
+          caption: 'یہ میرا سر ہے! میں سوچتا اور سر ہلاتا ہوں!',
+          shortDesc: 'میں سوچتا اور سر ہلاتا ہوں',
+        ),
+        fromNorm: Offset(88 / 360, 46 / 380),
+        toNorm: Offset(180 / 360, 74 / 380),
+        zoomAlignment: Alignment(0.0, -0.64),
+        zoomScale: 2.6,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE3F5FF),
+          borderColor: Color(0xFF7CC8F8),
+          badgeBg: Color(0xFFC2E8FF),
+          iconColor: Color(0xFF005577),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'arms',
+        icon: Icons.accessibility_new,
+        en: _LocalizedPartText(
+          name: 'Arms',
+          caption: 'These are my Arms! I hug & lift!',
+          shortDesc: 'I hug & lift things',
+        ),
+        ur: _LocalizedPartText(
+          name: 'بازو',
+          caption: 'یہ میرے بازو ہیں! میں گلے لگاتا اور اٹھاتا ہوں!',
+          shortDesc: 'میں گلے لگاتا اور اٹھاتا ہوں',
+        ),
+        fromNorm: Offset(88 / 360, 178 / 380),
+        toNorm: Offset(138 / 360, 185 / 380),
+        zoomAlignment: Alignment(-0.32, -0.04),
+        zoomScale: 2.8,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFFFF0D6),
+          borderColor: Color(0xFFFFC86B),
+          badgeBg: Color(0xFFFFDDB6),
+          iconColor: Color(0xFF845400),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'knees',
+        icon: Icons.directions_run,
+        en: _LocalizedPartText(
+          name: 'Knees',
+          caption: 'These are my Knees! I bend & run!',
+          shortDesc: 'I bend & run fast',
+        ),
+        ur: _LocalizedPartText(
+          name: 'گھٹنے',
+          caption: 'یہ میرے گھٹنے ہیں! میں جھکتا اور دوڑتا ہوں!',
+          shortDesc: 'میں جھکتا اور دوڑتا ہوں',
+        ),
+        fromNorm: Offset(88 / 360, 332 / 380),
+        toNorm: Offset(162 / 360, 282 / 380),
+        zoomAlignment: Alignment(-0.10, 0.52),
+        zoomScale: 3.0,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE3FAEC),
+          borderColor: Color(0xFF6EE7A3),
+          badgeBg: Color(0xFFC2F7D7),
+          iconColor: Color(0xFF005229),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'shoulders',
+        icon: Icons.boy,
+        en: _LocalizedPartText(
+          name: 'Shoulders',
+          caption: 'These are my Shoulders! I carry my bag!',
+          shortDesc: 'I carry & shrug',
+        ),
+        ur: _LocalizedPartText(
+          name: 'کندھے',
+          caption: 'یہ میرے کندھے ہیں! میں اپنا بیگ اٹھاتا ہوں!',
+          shortDesc: 'میں بیگ اٹھاتا ہوں',
+        ),
+        fromNorm: Offset(272 / 360, 46 / 380),
+        toNorm: Offset(205 / 360, 148 / 380),
+        zoomAlignment: Alignment(0.16, -0.22),
+        zoomScale: 2.9,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFF3E8FF),
+          borderColor: Color(0xFFC79BFF),
+          badgeBg: Color(0xFFE5CFFF),
+          iconColor: Color(0xFF4E1D95),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'fingers',
+        icon: Icons.pan_tool,
+        en: _LocalizedPartText(
+          name: 'Fingers',
+          caption: 'These are my Fingers! I hold & write!',
+          shortDesc: 'I hold, count & write',
+        ),
+        ur: _LocalizedPartText(
+          name: 'انگلیاں',
+          caption: 'یہ میری انگلیاں ہیں! میں پکڑتا اور لکھتا ہوں!',
+          shortDesc: 'میں پکڑتا اور لکھتا ہوں',
+        ),
+        fromNorm: Offset(272 / 360, 178 / 380),
+        toNorm: Offset(242 / 360, 222 / 380),
+        zoomAlignment: Alignment(0.44, 0.20),
+        zoomScale: 3.2,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFFFE8EE),
+          borderColor: Color(0xFFFF9EB8),
+          badgeBg: Color(0xFFFFCCD9),
+          iconColor: Color(0xFF961B44),
+        ),
+      ),
+      _BodyPartInfo(
+        key: 'feet',
+        icon: Icons.directions_walk,
+        en: _LocalizedPartText(
+          name: 'Feet',
+          caption: 'These are my Feet! I walk, jump & run!',
+          shortDesc: 'I walk, jump & run',
+        ),
+        ur: _LocalizedPartText(
+          name: 'پاؤں',
+          caption: 'یہ میرے پاؤں ہیں! میں چلتا اور کودتا ہوں!',
+          shortDesc: 'میں چلتا اور کودتا ہوں',
+        ),
+        fromNorm: Offset(272 / 360, 332 / 380),
+        toNorm: Offset(204 / 360, 330 / 380),
+        zoomAlignment: Alignment(0.12, 0.76),
+        zoomScale: 2.8,
+        palette: _BodyPartCardPalette(
+          cardBg: Color(0xFFE6FCF5),
+          borderColor: Color(0xFF63E6BE),
+          badgeBg: Color(0xFFC3FAE8),
+          iconColor: Color(0xFF087F5B),
+        ),
+      ),
+    ],
+  };
+
+  static const List<_TouchHitboxSpec> _characterHitboxes = [
+    _TouchHitboxSpec(
+      targetPart: 'hair',
+      normRect: Rect.fromLTWH(0.34, 0.10, 0.32, 0.11),
     ),
-    BodyPartItem(
-      id: 'hands',
-      nameEn: 'Hands',
-      nameUr: 'ہاتھ',
-      emoji: '✋',
-      taglineEn: 'Touch & Clap',
-      taglineUr: 'چھونا اور تالی بجانا',
-      speechEn: 'These are my Hands! Clap, clap, clap your hands!',
-      speechUr: 'یہ میرے ہاتھ ہیں! تالیاں بجائیں!',
-      cardColor: const Color(0xFFEAE0FF),
+    _TouchHitboxSpec(
+      targetPart: 'eyes',
+      normRect: Rect.fromLTWH(0.38, 0.21, 0.24, 0.07),
     ),
-    BodyPartItem(
-      id: 'feet',
-      nameEn: 'Feet',
-      nameUr: 'پاؤں',
-      emoji: '🦶',
-      taglineEn: 'Walk & Jump',
-      taglineUr: 'چلنا اور کودنا',
-      speechEn: 'Feet love jumping and dancing on green grass!',
-      speechUr: 'پاؤں گھاس پر کودنا اور ناچنا پسند کرتے ہیں!',
-      cardColor: const Color(0xFFD8F3FF),
+    _TouchHitboxSpec(
+      targetPart: 'ears',
+      normRect: Rect.fromLTWH(0.30, 0.25, 0.08, 0.08),
+    ),
+    _TouchHitboxSpec(
+      targetPart: 'ears',
+      normRect: Rect.fromLTWH(0.62, 0.25, 0.08, 0.08),
+    ),
+    _TouchHitboxSpec(
+      targetPart: 'nose',
+      normRect: Rect.fromLTWH(0.45, 0.26, 0.10, 0.06),
+    ),
+    _TouchHitboxSpec(
+      targetPart: 'mouth',
+      normRect: Rect.fromLTWH(0.42, 0.32, 0.16, 0.06),
+    ),
+    _TouchHitboxSpec(
+      targetPart: 'hands',
+      normRect: Rect.fromLTWH(0.18, 0.53, 0.14, 0.13),
+    ),
+    _TouchHitboxSpec(
+      targetPart: 'hands',
+      normRect: Rect.fromLTWH(0.68, 0.53, 0.14, 0.13),
     ),
   ];
 
   @override
   void initState() {
     super.initState();
-    activePart = bodyPartsList[0];
-    _loadStarsFromDB();
-    _initTts();
+    _audioPlayer = AudioPlayer();
+    _stars = widget.initialStars;
 
-    _pulseController = AnimationController(
-      duration: const Duration(milliseconds: 600),
+    _starBounceCtrl = AnimationController(
       vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+    _starBounceAnim = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.22), weight: 40),
+      TweenSequenceItem(tween: Tween(begin: 1.22, end: 0.96), weight: 30),
+      TweenSequenceItem(tween: Tween(begin: 0.96, end: 1.0), weight: 30),
+    ]).animate(CurvedAnimation(parent: _starBounceCtrl, curve: Curves.easeInOut));
+
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
 
-    _pulseAnimation = Tween<double>(begin: 0.3, end: 0.95).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
+    _initTts();
+    _loadChildAndProgress();
+  }
+
+  Future<void> _initTts() async {
+    try {
+      await _flutterTts.setVolume(1.0);
+      await _flutterTts.setPitch(1.1);
+      await _flutterTts.setSpeechRate(0.46);
+      _flutterTts.setStartHandler(() {
+        if (mounted) setState(() => _isSpeaking = true);
+      });
+      _flutterTts.setCompletionHandler(() {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+      _flutterTts.setCancelHandler(() {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+      _flutterTts.setErrorHandler((_) {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+    } catch (e) {
+      debugPrint('TTS init error: $e');
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BodyPartsRecognitionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.childId != widget.childId) {
+      _earnedExploreParts.clear();
+      _loadChildAndProgress();
+    }
   }
 
   @override
   void dispose() {
-    _pulseController.dispose();
-    flutterTts.stop();
+    _audioPlayer.dispose();
+    _flutterTts.stop();
+    _starBounceCtrl.dispose();
+    _pulseCtrl.dispose();
+    _touchResetTimer?.cancel();
+    _quickMatchTimer?.cancel();
     super.dispose();
   }
 
-  void _loadStarsFromDB() async {
-    int stars = await DatabaseHelper.instance.getStars();
-    setState(() {
-      totalStars = stars;
-    });
+  String _inferGradeFromChild(ChildProfile? child) {
+    if (child == null) return 'playgroup';
+
+    final prog = child.classProgram.trim().toLowerCase();
+    if (prog.contains('kg') || prog.contains('kinder')) {
+      return 'kindergarten';
+    }
+    if (prog.contains('pg') || prog.contains('play')) {
+      return 'playgroup';
+    }
+
+    final ageNum = int.tryParse(
+      RegExp(r'\d+').firstMatch(child.age)?.group(0) ?? '',
+    );
+    if (ageNum != null) {
+      return ageNum <= 3 ? 'playgroup' : 'kindergarten';
+    }
+
+    return 'playgroup';
   }
 
-  void _initTts() async {
+  Future<void> _loadChildAndProgress() async {
     try {
-      await flutterTts.setLanguage("en-US");
-      await flutterTts.setSpeechRate(0.35);
-      await flutterTts.setPitch(1.1);
-      await flutterTts.setVolume(1.0);
+      await DatabaseHelper.instance.database;
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+
+      ChildProfile? activeChild =
+          await DatabaseHelper.instance.getActiveChildProfile();
+      if (activeChild == null || activeChild.id != childId) {
+        final children = await DatabaseHelper.instance.getChildrenList();
+        for (final c in children) {
+          if (c.id == childId) {
+            activeChild = c;
+            break;
+          }
+        }
+      }
+
+      final report = await DatabaseHelper.instance.getReportForChild(childId);
+      final resolvedGrade = _inferGradeFromChild(activeChild);
+      final initialParts =
+          _gradePartsData[resolvedGrade] ?? _gradePartsData['playgroup']!;
+
+      if (!mounted) return;
+      setState(() {
+        _resolvedChildId = childId;
+        _childGrade = resolvedGrade;
+        _currentGrade = resolvedGrade;
+        _activePart = initialParts.first.key;
+        _stars = report.totalStars;
+      });
+      widget.onStarsSaved?.call(_stars);
     } catch (e) {
-      debugPrint("TTS init error: $e");
+      debugPrint('BodyParts load error: $e');
     }
   }
 
-  void _speakText(String text) async {
+  bool _canEarnInGrade(String targetGrade) {
+    return targetGrade == _childGrade;
+  }
+
+  void _showGradeLockedMessage(String targetGrade) {
+    final isUr = _currentLang == 'ur';
+    final childLabel = _childGrade == 'kindergarten'
+        ? (isUr ? 'کنڈرگارٹن (KG)' : 'Kindergarten (KG)')
+        : (isUr ? 'پلے گروپ (PG)' : 'Play Group (PG)');
+    final targetLabel = targetGrade == 'kindergarten'
+        ? (isUr ? 'کنڈرگارٹن (KG)' : 'Kindergarten (KG)')
+        : (isUr ? 'پلے گروپ (PG)' : 'Play Group (PG)');
+
+    final msg = isUr
+        ? 'یہ سرگرمی $targetLabel کے لیے ہے۔ آپ کی پروفائل $childLabel کی ہے، اس لیے اسٹارز صرف $childLabel میں ملیں گے!'
+        : 'This activity is for $targetLabel. Your profile is $childLabel, so stars are only awarded in $childLabel!';
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '🔒 $msg',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _awardStarsWithDatabase({
+    required int amount,
+    required String targetGrade,
+    required String moduleName,
+    int completedLessons = 1,
+    int totalLessons = 1,
+    int minutesSpent = 1,
+  }) async {
+    if (amount <= 0) return;
+
+    if (!_canEarnInGrade(targetGrade)) {
+      _showGradeLockedMessage(targetGrade);
+      return;
+    }
+
     try {
-      await flutterTts.stop();
-      await flutterTts.speak(text);
+      await DatabaseHelper.instance.database;
+      final int childId = _resolvedChildId ??
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      _resolvedChildId = childId;
+
+      final shortSectionGrade = targetGrade == 'kindergarten' ? 'kg' : 'pg';
+
+      await DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: '${moduleName}_$shortSectionGrade',
+        subjectKey: 'body_parts',
+        starsEarned: amount,
+        completedLessons: completedLessons,
+        totalLessons: totalLessons,
+        minutesSpent: minutesSpent,
+        sectionGrade: shortSectionGrade,
+      );
+
+      final updatedReport =
+          await DatabaseHelper.instance.getReportForChild(childId);
+
+      if (!mounted) return;
+      setState(() {
+        _stars = updatedReport.totalStars;
+      });
+      _starBounceCtrl.forward(from: 0);
+      widget.onStarsSaved?.call(_stars);
     } catch (e) {
-      debugPrint("TTS speak error: $e");
+      debugPrint('BodyParts save progress error: $e');
+      if (!mounted) return;
+      setState(() {
+        _stars += amount;
+      });
+      _starBounceCtrl.forward(from: 0);
+      widget.onStarsSaved?.call(_stars);
     }
   }
 
-  void _updateActivePart(BodyPartItem part) {
-    setState(() {
-      activePart = part;
-    });
-    _speakText(isUrduLanguage ? part.speechUr : part.speechEn);
+  List<_BodyPartInfo> get _activePartsList =>
+      _gradePartsData[_currentGrade] ?? _gradePartsData['playgroup']!;
+
+  _BodyPartInfo get _selectedPartInfo {
+    for (final item in _activePartsList) {
+      if (item.key == _activePart) return item;
+    }
+    return _activePartsList.first;
   }
 
-  void _openTouchGameScreen() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => TouchAndFindChallengeScreen(
-          initialStars: totalStars,
-          onStarsUpdated: (newStars) {
-            setState(() {
-              totalStars = newStars;
-            });
-            DatabaseHelper.instance.updateStars(newStars);
-          },
-        ),
-      ),
-    );
+  _BodyPartInfo _playGroupPartByKey(String key) {
+    final pgList = _gradePartsData['playgroup']!;
+    for (final item in pgList) {
+      if (item.key == key) return item;
+    }
+    return pgList.first;
   }
 
-  void _openAssembleBuddyPuzzle() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AssembleBuddyPuzzleScreen(
-          initialStars: totalStars,
-          onStarsUpdated: (newStars) {
-            setState(() {
-              totalStars = newStars;
-            });
-            DatabaseHelper.instance.updateStars(newStars);
-          },
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      body: SafeArea(
-        child: Center(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            InkWell(
-                              onTap: () {
-                                if (Navigator.canPop(context)) {
-                                  Navigator.pop(context);
-                                }
-                              },
-                              child: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFF0EEE8),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF006689), size: 22),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Text(
-                              'Body Parts Recognition',
-                              style: TextStyle(
-                                fontFamily: 'Rubik',
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF1B1C19),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            InkWell(
-                              onTap: () => setState(() => isUrduLanguage = !isUrduLanguage),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFC2E8FF),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: const Color(0xFF006689), width: 1.5),
-                                ),
-                                child: Text(
-                                  isUrduLanguage ? 'اردو 🇵🇰' : 'ENG GB',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF003F57),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFDDB6),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 13)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$totalStars',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: Color(0xFF2A1800),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0EEE8),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = true),
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: isPlayGroup ? Colors.white : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFC2E8FF),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Text('🧸', style: TextStyle(fontSize: 16)),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              isUrduLanguage ? 'پلے گروپ' : 'Play Group',
-                                              style: TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: isPlayGroup ? const Color(0xFF006689) : const Color(0xFF1B1C19),
-                                              ),
-                                            ),
-                                            if (isPlayGroup) ...[
-                                              const SizedBox(width: 4),
-                                              const Icon(Icons.check_circle, size: 14, color: Color(0xFF006D39)),
-                                            ],
-                                          ],
-                                        ),
-                                        Text(
-                                          isUrduLanguage ? '۳-۴ سال' : '3-4 Years',
-                                          style: const TextStyle(fontSize: 10, color: Color(0xFF6E7980)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = false),
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: !isPlayGroup ? Colors.white : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE4E2DD),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Text('🎒', style: TextStyle(fontSize: 16)),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              isUrduLanguage ? 'کنڈرگارٹن' : 'Kindergarten',
-                                              style: TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: !isPlayGroup ? const Color(0xFF006689) : const Color(0xFF1B1C19),
-                                              ),
-                                            ),
-                                            if (!isPlayGroup) ...[
-                                              const SizedBox(width: 4),
-                                              const Icon(Icons.check_circle, size: 14, color: Color(0xFF006D39)),
-                                            ],
-                                          ],
-                                        ),
-                                        Text(
-                                          isUrduLanguage ? '۴-۵ سال' : '4-5 Years',
-                                          style: const TextStyle(fontSize: 10, color: Color(0xFF6E7980)),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 20)
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFC2E8FF),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Text('👆', style: TextStyle(fontSize: 14)),
-                              const SizedBox(width: 6),
-                              Text(
-                                isUrduLanguage
-                                    ? 'نام پر کلک کریں اور باڈی پارٹ کو چمکتا ہوا دیکھیں!'
-                                    : 'Tap names to see body parts blink on image!',
-                                style: const TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF001E2C),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        SizedBox(
-                          height: 380,
-                          width: double.infinity,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              SizedBox(
-                                width: 240,
-                                height: 350,
-                                child: Stack(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(20),
-                                      child: SizedBox(
-                                        width: 240,
-                                        height: 350,
-                                        child: Image.asset(
-                                          'assets/images/buddy_character.png',
-                                          fit: BoxFit.cover,
-                                          alignment: const Alignment(0, -0.2),
-                                          errorBuilder: (context, error, stackTrace) {
-                                            return Image.asset(
-                                              'assets/buddy character .png',
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (ctx, err, st) => const Center(
-                                                child: Icon(Icons.person, size: 100, color: Colors.orangeAccent),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                    _buildSmallBlinkingDot(),
-                                  ],
-                                ),
-                              ),
-
-                              _chartHotspotPin(top: 30, left: 0, part: bodyPartsList[0]),
-                              _chartHotspotPin(top: 110, left: 0, part: bodyPartsList[2]),
-                              _chartHotspotPin(top: 190, left: 0, part: bodyPartsList[4]),
-
-                              _chartHotspotPin(top: 50, right: 0, part: bodyPartsList[1]),
-                              _chartHotspotPin(top: 130, right: 0, part: bodyPartsList[3]),
-                              _chartHotspotPin(top: 290, right: 0, part: bodyPartsList[5]),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: activePart.cardColor.withOpacity(0.5),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            children: [
-                              InkWell(
-                                onTap: () => _updateActivePart(activePart),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF2BB0E6),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.volume_up, color: Colors.white, size: 22),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '"${isUrduLanguage ? activePart.speechUr : activePart.speechEn}"',
-                                      style: const TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF003F57),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              InkWell(
-                                onTap: () => _updateActivePart(activePart),
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.replay, size: 18, color: Color(0xFF6E7980)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            isUrduLanguage ? 'جسم کے اعضا دریافت کریں' : 'Explore Body Parts',
-                            style: const TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1B1C19),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Text('🎈', style: TextStyle(fontSize: 16)),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFDDB6),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Text(
-                          isUrduLanguage ? '+۳ ستارے 🌟' : '+3 Stars 🌟',
-                          style: const TextStyle(
-                            fontFamily: 'Rubik',
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF845400),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 1.25,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
-                    itemCount: bodyPartsList.length,
-                    itemBuilder: (context, index) {
-                      final item = bodyPartsList[index];
-                      return InkWell(
-                        onTap: () => _updateActivePart(item),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: item.cardColor,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [
-                              BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 4), blurRadius: 0)
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.8),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text(item.emoji, style: const TextStyle(fontSize: 22)),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(Icons.volume_up, size: 16, color: Color(0xFF006689)),
-                                  ),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.nameEn,
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF1B1C19),
-                                    ),
-                                  ),
-                                  Text(
-                                    item.taglineEn,
-                                    style: const TextStyle(
-                                      fontFamily: 'Nunito Sans',
-                                      fontSize: 10,
-                                      color: Color(0xFF6E7980),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const Row(
-                                children: [
-                                  Text('⭐ ⭐ ⭐', style: TextStyle(fontSize: 9, color: Colors.amber)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 20),
-
-                  if (isPlayGroup) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: const [
-                          BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 6), blurRadius: 0)
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFDDB6),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Text('🎯', style: TextStyle(fontSize: 22)),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFFDDB6),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Text(
-                                  isUrduLanguage ? 'پلے گروپ • ⭐ +۳ ستارے' : 'Play Group • ⭐ +3 Stars',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF845400),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            isUrduLanguage ? 'ٹچ اینڈ فائنڈ چیلنج' : 'Touch & Find Challenge',
-                            style: const TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1B1C19),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            isUrduLanguage
-                                ? '"دوست کی ناک کہاں ہے؟ ستارے جیتنے کے لیے ناک کو چھوئیں!"'
-                                : '"Where is buddy\'s Nose? Tap the nose to win stars!"',
-                            style: const TextStyle(
-                              fontFamily: 'Nunito Sans',
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF006689),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF24BC6B),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                              ),
-                              onPressed: _openTouchGameScreen,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    isUrduLanguage ? 'ٹچ گیم شروع کریں' : 'Start Touch Game',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(Icons.play_circle_fill, color: Colors.white, size: 20),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: const [
-                          BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 6), blurRadius: 0)
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF73FDA3).withOpacity(0.6),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.extension, color: Color(0xFF006D39), size: 24),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF73FDA3).withOpacity(0.5),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Text(
-                                  isUrduLanguage ? 'کنڈرگارٹن • ⭐ +۳ ستارے' : 'Kindergarten • ⭐ +3 Stars',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF004422),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            isUrduLanguage ? 'اسمبل دی بڈی پزل' : 'Assemble the Buddy Puzzle',
-                            style: const TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1B1C19),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            isUrduLanguage
-                                ? 'سر، ہاتھ اور ٹانگیں ڈریگ کر کے بڈی کو مکمل کریں!'
-                                : 'Drag and snap buddy\'s head, arms, and legs together!',
-                            style: const TextStyle(
-                              fontFamily: 'Nunito Sans',
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF006D39),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF006D39),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                              ),
-                              onPressed: _openAssembleBuddyPuzzle,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    isUrduLanguage ? 'اسمبل پزل شروع کریں' : 'Start Assemble Puzzle',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Icon(Icons.extension, color: Colors.white, size: 20),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _chartHotspotPin({
-    double? top,
-    double? bottom,
-    double? left,
-    double? right,
-    required BodyPartItem part,
-  }) {
-    final bool isSelected = activePart.id == part.id;
-    return Positioned(
-      top: top,
-      bottom: bottom,
-      left: left,
-      right: right,
-      child: InkWell(
-        onTap: () => _updateActivePart(part),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF006D39) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelected ? const Color(0xFF004422) : const Color(0xFF006689),
-              width: 1.8,
-            ),
-            boxShadow: const [
-              BoxShadow(color: Color(0x1A000000), offset: Offset(0, 3), blurRadius: 4)
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(part.emoji, style: const TextStyle(fontSize: 14)),
-              const SizedBox(width: 4),
-              Text(
-                isUrduLanguage ? part.nameUr : part.nameEn,
-                style: TextStyle(
-                  fontFamily: 'Rubik',
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: isSelected ? Colors.white : const Color(0xFF1B1C19),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSmallBlinkingDot() {
-    double top = 0;
-    double left = 0;
-    double size = 15.0;
-
-    switch (activePart.id) {
-      case 'eyes':
-        top = 70.0;
-        left = 112.0;
-        size = 14.0;
-        break;
-      case 'ears':
-        top = 70.0;
-        left = 94.0;
-        size = 13.0;
-        break;
-      case 'nose':
-        top = 80.0;
-        left = 115.0;
-        size = 12.0;
-        break;
-      case 'mouth':
-        top = 90.0;
-        left = 114.0;
-        size = 13.0;
-        break;
-      case 'hands':
-        top = 175.0;
-        left = 140.0;
-        size = 18.0;
-        break;
-      case 'feet':
-        top = 295.0;
-        left = 115.0;
-        size = 18.0;
-        break;
-      default:
-        top = 70.0;
-        left = 112.0;
+  Future<void> _speakText(String text, {bool playChime = false}) async {
+    if (mounted) {
+      setState(() => _isSpeaking = true);
     }
 
-    return Positioned(
-      top: top,
-      left: left,
-      child: AnimatedBuilder(
-        animation: _pulseAnimation,
-        builder: (context, child) {
-          return Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFFFF3B30).withOpacity(_pulseAnimation.value * 0.75),
-              border: Border.all(color: Colors.white, width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFFF3B30).withOpacity(_pulseAnimation.value),
-                  blurRadius: 6 * _pulseAnimation.value,
-                  spreadRadius: 2 * _pulseAnimation.value,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
+    if (playChime) {
+      try {
+        await _audioPlayer.stop();
+        await _audioPlayer.play(AssetSource('audio/body_part_chime.mp3'));
+      } catch (_) {}
+    }
 
-// =========================================================================
-// 🎯 TOUCH & FIND CHALLENGE GAME SCREEN (Play Group)
-// =========================================================================
-class TouchAndFindChallengeScreen extends StatefulWidget {
-  final int initialStars;
-  final ValueChanged<int> onStarsUpdated;
-
-  const TouchAndFindChallengeScreen({
-    Key? key,
-    required this.initialStars,
-    required this.onStarsUpdated,
-  }) : super(key: key);
-
-  @override
-  State<TouchAndFindChallengeScreen> createState() => _TouchAndFindChallengeScreenState();
-}
-
-class _TouchAndFindChallengeScreenState extends State<TouchAndFindChallengeScreen> {
-  late int stars;
-  int currentRound = 1;
-  bool isAnswerCorrect = false;
-  String errorMessage = "";
-  final FlutterTts flutterTts = FlutterTts();
-
-  final List<Map<String, dynamic>> roundsData = [
-    {
-      'target': 'nose',
-      'en': 'Where is Buddy\'s Nose? Tap the Nose!',
-      'ur': 'دوست کی ناک کہاں ہے؟ ناک کو چھوئیں!',
-      'phonics': 'Phonics: /n/ /n/ Nose',
-    },
-    {
-      'target': 'eyes',
-      'en': 'Where are Buddy\'s Eyes? Tap the Eyes!',
-      'ur': 'دوست کی آنکھیں کہاں ہیں؟ آنکھوں کو چھوئیں!',
-      'phonics': 'Phonics: /e/ /e/ Eyes',
-    },
-    {
-      'target': 'ears',
-      'en': 'Where are Buddy\'s Ears? Tap the Ears!',
-      'ur': 'دوست کے کان کہاں ہیں؟ کانوں کو چھوئیں!',
-      'phonics': 'Phonics: /ea/ /ea/ Ears',
-    },
-    {
-      'target': 'mouth',
-      'en': 'Where is Buddy\'s Mouth? Tap the Mouth!',
-      'ur': 'دوست کا منہ کہاں ہے؟ منہ کو چھوئیں!',
-      'phonics': 'Phonics: /m/ /m/ Mouth',
-    },
-    {
-      'target': 'hands',
-      'en': 'Where are Buddy\'s Hands? Tap the Hands!',
-      'ur': 'دوست کے ہاتھ کہاں ہیں؟ ہاتھوں کو چھوئیں!',
-      'phonics': 'Phonics: /h/ /h/ Hands',
-    },
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    stars = widget.initialStars;
-    _speakQuestion();
-  }
-
-  void _speakQuestion() async {
     try {
-      await flutterTts.setLanguage("en-US");
-      await flutterTts.speak(roundsData[currentRound - 1]['en']);
-    } catch (e) {
-      debugPrint("TTS Error: $e");
-    }
-  }
-
-  void _onBodyPartTap(String part) {
-    String target = roundsData[currentRound - 1]['target'];
-    setState(() {
-      if (part == target) {
-        isAnswerCorrect = true;
-        errorMessage = "";
-        stars += 3;
-        widget.onStarsUpdated(stars);
-        flutterTts.speak("Awesome job! You found it!");
+      await _flutterTts.stop();
+      if (_currentLang == 'ur') {
+        final available = await _flutterTts.isLanguageAvailable('ur-PK');
+        if (available == true) {
+          await _flutterTts.setLanguage('ur-PK');
+        } else {
+          await _flutterTts.setLanguage('hi-IN');
+        }
       } else {
-        isAnswerCorrect = false;
-        errorMessage = "Wrong! Please select the correct Buddy's $target.";
-        flutterTts.speak("Oops! Try again.");
+        await _flutterTts.setLanguage('en-GB');
+      }
+      await _flutterTts.setSpeechRate(0.46);
+      await _flutterTts.setPitch(1.12);
+      await _flutterTts.speak(text);
+    } catch (e) {
+      debugPrint('TTS speak error: $e');
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '🔊 $text',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        duration: const Duration(milliseconds: 1100),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    Future.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        setState(() => _isSpeaking = false);
       }
     });
   }
 
-  void _nextQuestion() {
-    if (currentRound < 5) {
-      setState(() {
-        currentRound++;
-        isAnswerCorrect = false;
-        errorMessage = "";
-      });
-      _speakQuestion();
-    } else {
-      Navigator.pop(context);
+  void _selectBodyPart(String partKey, {bool shouldSpeak = false}) {
+    setState(() {
+      _activePart = partKey;
+    });
+    if (shouldSpeak) {
+      _speakText(_selectedPartInfo.byLang(_currentLang).caption,
+          playChime: true);
     }
+  }
+
+  void _switchGrade(String grade) {
+    final nextList = _gradePartsData[grade] ?? _gradePartsData['playgroup']!;
+    setState(() {
+      _currentGrade = grade;
+      _activePart = nextList.first.key;
+      _touchFeedbackText = null;
+      _tapRingPos = null;
+      _tapRingCorrect = null;
+    });
+  }
+
+  void _toggleLanguage() {
+    setState(() {
+      _currentLang = _currentLang == 'en' ? 'ur' : 'en';
+      _touchFeedbackText = null;
+      _assembleSequenceError = null;
+      _quickMatchFeedback = null;
+    });
+  }
+
+  String get _touchPromptMessage {
+    final expectedKey = _challengeKeys[_currentChallengeIdx];
+    final name = _playGroupPartByKey(expectedKey).byLang(_currentLang).name;
+    return _currentLang == 'en' ? 'Tap the $name!' : '$name پر ٹیپ کریں!';
+  }
+
+  void _handleCharacterStageTap(
+      TapUpDetails details, Size stageSize, Size imageSize) {
+    if (_touchLocked) return;
+
+    final imgLeft = (stageSize.width - imageSize.width) / 2.0;
+    final imgTop = (stageSize.height - imageSize.height) / 2.0;
+    final localX = details.localPosition.dx - imgLeft;
+    final localY = details.localPosition.dy - imgTop;
+
+    String? tappedPart;
+    if (localX >= 0 &&
+        localX <= imageSize.width &&
+        localY >= 0 &&
+        localY <= imageSize.height) {
+      final relX = localX / imageSize.width;
+      final relY = localY / imageSize.height;
+      for (final hb in _characterHitboxes) {
+        if (hb.normRect.contains(Offset(relX, relY))) {
+          tappedPart = hb.targetPart;
+          break;
+        }
+      }
+    }
+
+    final expectedKey = _challengeKeys[_currentChallengeIdx];
+    final expectedName =
+        _playGroupPartByKey(expectedKey).byLang(_currentLang).name;
+
+    if (tappedPart == expectedKey) {
+      final canEarn = _canEarnInGrade('playgroup');
+      _touchLocked = true;
+      setState(() {
+        _tapRingPos = details.localPosition;
+        _tapRingCorrect = true;
+        _touchFeedbackSuccess = true;
+        if (canEarn) {
+          _touchFeedbackText = _currentLang == 'en'
+              ? "Yes! That's the $expectedName! +10 ⭐"
+              : 'شاباش! یہ $expectedName ہے! +10 ⭐';
+        } else {
+          _touchFeedbackText = _currentLang == 'en'
+              ? "Yes! That's the $expectedName! (PG only)"
+              : 'شاباش! یہ $expectedName ہے! (صرف PG)';
+        }
+      });
+
+      if (canEarn) {
+        _awardStarsWithDatabase(
+          amount: 10,
+          targetGrade: 'playgroup',
+          moduleName: 'body_parts_touch_$expectedKey',
+          completedLessons: 1,
+          totalLessons: _challengeKeys.length,
+          minutesSpent: 1,
+        );
+      } else {
+        _showGradeLockedMessage('playgroup');
+      }
+
+      _speakText(
+        _currentLang == 'en'
+            ? "Yes! That's the $expectedName!"
+            : 'شاباش! یہ $expectedName ہے!',
+        playChime: true,
+      );
+      _touchResetTimer?.cancel();
+      _touchResetTimer = Timer(const Duration(milliseconds: 1250), () {
+        if (!mounted) return;
+        setState(() {
+          _currentChallengeIdx =
+              (_currentChallengeIdx + 1) % _challengeKeys.length;
+          _touchLocked = false;
+          _touchFeedbackText = null;
+          _tapRingPos = null;
+          _tapRingCorrect = null;
+        });
+      });
+    } else {
+      setState(() {
+        _tapRingPos = details.localPosition;
+        _tapRingCorrect = false;
+        _touchFeedbackSuccess = false;
+        _touchFeedbackText = _currentLang == 'en'
+            ? 'Not quite! Try again!'
+            : 'دوبارہ کوشش کریں!';
+      });
+      _speakText(
+        _currentLang == 'en'
+            ? "Not quite! That's not the $expectedName. Try again!"
+            : 'یہ $expectedName نہیں ہے، دوبارہ کوشش کریں!',
+      );
+      _touchResetTimer?.cancel();
+      _touchResetTimer = Timer(const Duration(milliseconds: 700), () {
+        if (!mounted || _touchLocked) return;
+        setState(() {
+          _tapRingPos = null;
+          _tapRingCorrect = null;
+        });
+      });
+    }
+  }
+
+  void _nextTouchPrompt() {
+    _touchResetTimer?.cancel();
+    setState(() {
+      _currentChallengeIdx = (_currentChallengeIdx + 1) % _challengeKeys.length;
+      _touchLocked = false;
+      _touchFeedbackText = null;
+      _tapRingPos = null;
+      _tapRingCorrect = null;
+    });
+    _speakText(_touchPromptMessage);
+  }
+
+  void _onAssemblePieceTap(String piece) {
+    if (_assembleStepIdx >= _assembleSequence.length) return;
+    final expectedPiece = _assembleSequence[_assembleStepIdx];
+
+    if (piece != expectedPiece) {
+      final expectedLabel =
+          _assembleNames[_currentLang]![expectedPiece] ?? expectedPiece;
+      final msg = _currentLang == 'en'
+          ? 'First attach the $expectedLabel! (Step ${_assembleStepIdx + 1} of 4)'
+          : 'پہلے $expectedLabel لگائیں! (مرحلہ ${_assembleStepIdx + 1} از 4)';
+      setState(() {
+        _assembleSequenceError = msg;
+      });
+      _speakText(msg);
+      return;
+    }
+
+    setState(() {
+      _assembleSequenceError = null;
+      _assembleStepIdx++;
+    });
+
+    final attachedLabel = _assembleNames[_currentLang]![piece] ?? piece;
+    if (_assembleStepIdx == _assembleSequence.length) {
+      if (_canEarnInGrade('kindergarten')) {
+        _awardStarsWithDatabase(
+          amount: 10,
+          targetGrade: 'kindergarten',
+          moduleName: 'body_parts_assemble_buddy',
+          completedLessons: 1,
+          totalLessons: 1,
+          minutesSpent: 1,
+        );
+      } else {
+        _showGradeLockedMessage('kindergarten');
+      }
+      _speakText(
+        _currentLang == 'en'
+            ? 'Buddy is complete! Awesome job!'
+            : 'بڈی مکمل ہو گیا! شاباش!',
+        playChime: true,
+      );
+    } else {
+      _speakText(
+        _currentLang == 'en' ? '$attachedLabel attached!' : '$attachedLabel لگ گیا!',
+        playChime: true,
+      );
+    }
+  }
+
+  void _resetAssemblePuzzle() {
+    setState(() {
+      _assembleStepIdx = 0;
+      _assembleSequenceError = null;
+    });
+  }
+
+  void _onQuickMatchOptionTap(int optionIdx) {
+    if (_quickMatchDone) return;
+    final round = _quickMatchRounds[_quickMatchIdx];
+
+    if (optionIdx == round.correctIndex) {
+      setState(() {
+        _highlightedOptionIdx = optionIdx;
+        _errorOptionIdx = null;
+        _quickMatchFeedbackSuccess = true;
+        _quickMatchFeedback = _currentLang == 'en'
+            ? '✓ Correct! Great job!'
+            : '✓ بالکل درست! شاباش!';
+      });
+      _speakText(
+        _currentLang == 'en' ? 'Correct! Great job!' : 'بالکل درست! شاباش!',
+        playChime: true,
+      );
+
+      _quickMatchTimer?.cancel();
+      _quickMatchTimer = Timer(const Duration(milliseconds: 750), () {
+        if (!mounted) return;
+        if (_quickMatchIdx < _quickMatchRounds.length - 1) {
+          setState(() {
+            _quickMatchIdx++;
+            _highlightedOptionIdx = null;
+            _errorOptionIdx = null;
+            _quickMatchFeedback = null;
+          });
+        } else {
+          setState(() {
+            _quickMatchDone = true;
+            _highlightedOptionIdx = null;
+            _errorOptionIdx = null;
+          });
+          if (_canEarnInGrade('kindergarten')) {
+            _awardStarsWithDatabase(
+              amount: 10,
+              targetGrade: 'kindergarten',
+              moduleName: 'body_parts_quick_match',
+              completedLessons: _quickMatchRounds.length,
+              totalLessons: _quickMatchRounds.length,
+              minutesSpent: 1,
+            );
+          } else {
+            _showGradeLockedMessage('kindergarten');
+          }
+        }
+      });
+    } else {
+      setState(() {
+        _errorOptionIdx = optionIdx;
+        _quickMatchFeedbackSuccess = false;
+        _quickMatchFeedback = _currentLang == 'en'
+            ? 'Not quite! Try another answer.'
+            : 'دوبارہ کوشش کریں!';
+      });
+      _speakText(_currentLang == 'en' ? 'Try again!' : 'دوبارہ کوشش کریں!');
+      _quickMatchTimer?.cancel();
+      _quickMatchTimer = Timer(const Duration(milliseconds: 450), () {
+        if (!mounted) return;
+        setState(() {
+          _errorOptionIdx = null;
+        });
+      });
+    }
+  }
+
+  void _resetQuickMatch() {
+    _quickMatchTimer?.cancel();
+    setState(() {
+      _quickMatchIdx = 0;
+      _quickMatchDone = false;
+      _quickMatchFeedback = null;
+      _highlightedOptionIdx = null;
+      _errorOptionIdx = null;
+    });
+  }
+
+  Widget _buildOfflineCharacterImage({
+    double? width,
+    double? height,
+    BoxFit fit = BoxFit.contain,
+  }) {
+    return Image.asset(
+      widget.characterImageAsset,
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, __, ___) => Icon(
+        Icons.child_care,
+        size: (height ?? 140) * 0.5,
+        color: _primaryContainer,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    var roundInfo = roundsData[currentRound - 1];
+    final isPlayGroup = _currentGrade == 'playgroup';
+    final canEarnInActiveTab = _canEarnInGrade(_currentGrade);
+    final partsList = _activePartsList;
+    final selectedPart = _selectedPartInfo;
+    final selectedLocalized = selectedPart.byLang(_currentLang);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAF8F5),
+      backgroundColor: const Color(0xFFECEAE3),
       body: SafeArea(
         child: Center(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      InkWell(
-                        onTap: () => Navigator.pop(context),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              decoration: BoxDecoration(
+                color: _surface,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(color: _surfaceContainerHighest, width: 2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x18000000),
+                    blurRadius: 20,
+                    offset: Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(26),
+                child: Scaffold(
+                  backgroundColor: _surface,
+                  appBar: AppBar(
+                    backgroundColor: _surface,
+                    elevation: 0,
+                    scrolledUnderElevation: 0,
+                    leadingWidth: 56,
+                    leading: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => Navigator.maybePop(context),
                         child: Container(
                           width: 40,
                           height: 40,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
+                          decoration: BoxDecoration(
+                            color: _cardLowest,
                             shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(color: Color(0x10000000), blurRadius: 6, offset: Offset(0, 2))
-                            ],
+                            border: Border.all(
+                                color: _surfaceContainerHighest, width: 2),
                           ),
-                          child: const Icon(Icons.chevron_left, color: Color(0xFF1B1C19), size: 28),
+                          child: const Icon(Icons.arrow_back,
+                              color: _primary, size: 20),
                         ),
                       ),
-                      Column(
-                        children: const [
-                          Text(
-                            'WONDERKIDS PLAY',
-                            style: TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF006689),
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Touch & Find ...',
-                            style: TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1B1C19),
-                            ),
-                          ),
-                        ],
+                    ),
+                    title: const Text(
+                      'Body Parts',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: _primary,
                       ),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    ),
+                    actions: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: _toggleLanguage,
+                          child: Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 9),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFFFAA1D),
-                              borderRadius: BorderRadius.circular(16),
+                              color: _primaryFixed,
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Text('⭐', style: TextStyle(fontSize: 12)),
+                                const Icon(Icons.translate,
+                                    size: 16, color: _onPrimaryFixedVariant),
                                 const SizedBox(width: 4),
                                 Text(
-                                  '$stars',
+                                  _currentLang == 'en' ? 'ENG' : 'URDU',
                                   style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Color(0xFF2A1800),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: _onPrimaryFixedVariant,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: const Color(0xFFFFDDB6),
-                            child: const Text('👶', style: TextStyle(fontSize: 16)),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: ScaleTransition(
+                          scale: _starBounceAnim,
+                          child: Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: _secondaryFixed,
+                              borderRadius: BorderRadius.circular(999),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x26000000),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '$_stars',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: _onSecondaryFixed,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                const Text('⭐', style: TextStyle(fontSize: 13)),
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x0C000000), blurRadius: 10, offset: Offset(0, 4))
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  body: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: _surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: _surfaceContainerHighest, width: 2),
+                        ),
+                        child: Row(
                           children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.emoji_events, color: Color(0xFFFFAA1D), size: 18),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Round $currentRound of 5',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF1B1C19),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => _switchGrade('playgroup'),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  constraints:
+                                      const BoxConstraints(minHeight: 44),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 6),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: isPlayGroup
+                                        ? _primaryContainer
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'Play Group (PG)',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: isPlayGroup
+                                          ? Colors.white
+                                          : _onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => _switchGrade('kindergarten'),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  constraints:
+                                      const BoxConstraints(minHeight: 44),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 6),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: !isPlayGroup
+                                        ? _primaryContainer
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'Kindergarten (KG)',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: !isPlayGroup
+                                          ? Colors.white
+                                          : _onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      if (!canEarnInActiveTab) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _secondaryFixed.withValues(alpha: 0.75),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _secondaryContainer),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.lock_outline,
+                                  size: 16, color: _onSecondaryFixed),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _currentLang == 'en'
+                                      ? 'Other grade view: Stars are only awarded in your own grade.'
+                                      : 'دوسرا سیکشن: اسٹارز صرف آپ کے اپنے گریڈ میں ملیں گے۔',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: _onSecondaryFixed,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 16),
+
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: _cardLowest,
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(
+                              color: _surfaceContainerHighest, width: 2),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x12006689),
+                              blurRadius: 20,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _currentLang == 'en'
+                                              ? 'Tap a Body Part!'
+                                              : 'باڈی پارٹ پر ٹیپ کریں!',
+                                          style: const TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                            color: _primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          isPlayGroup
+                                              ? (_currentLang == 'en'
+                                                  ? 'See where it is & hear its name'
+                                                  : 'دیکھیں اور نام سنیں')
+                                              : (_currentLang == 'en'
+                                                  ? 'See where it is & hear what it does'
+                                                  : 'دیکھیں اور اس کا کام سنیں'),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                            color: _onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: _primaryFixed,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      _currentLang == 'en'
+                                          ? '6 Parts'
+                                          : '6 حصے',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: _onPrimaryFixedVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              height: 360,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFE2F7E2),
-                                borderRadius: BorderRadius.circular(12),
+                                color: _surface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    color: _surfaceContainerHighest, width: 1),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final stageSize = Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    );
+                                    final fromPt = Offset(
+                                      selectedPart.fromNorm.dx * stageSize.width,
+                                      selectedPart.fromNorm.dy *
+                                          stageSize.height,
+                                    );
+                                    final toPt = Offset(
+                                      selectedPart.toNorm.dx * stageSize.width,
+                                      selectedPart.toNorm.dy * stageSize.height,
+                                    );
+
+                                    final leftParts = partsList.take(3).toList();
+                                    final rightParts =
+                                        partsList.skip(3).take(3).toList();
+
+                                    return Stack(
+                                      children: [
+                                        Center(
+                                          child: _buildOfflineCharacterImage(
+                                            height: 325,
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: AnimatedBuilder(
+                                              animation: _pulseCtrl,
+                                              builder: (context, _) =>
+                                                  CustomPaint(
+                                                painter: _PointerArrowPainter(
+                                                  from: fromPt,
+                                                  to: toPt,
+                                                  pulseValue: _pulseCtrl.value,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        ...List.generate(leftParts.length,
+                                            (idx) {
+                                          final item = leftParts[idx];
+                                          final isSelected =
+                                              item.key == _activePart;
+                                          final topVal = idx == 0
+                                              ? 20.0
+                                              : (idx == 1 ? 148.0 : null);
+                                          final bottomVal =
+                                              idx == 2 ? 20.0 : null;
+                                          return Positioned(
+                                            left: 6,
+                                            top: topVal,
+                                            bottom: bottomVal,
+                                            child: _buildDiagramPill(
+                                              item: item,
+                                              isSelected: isSelected,
+                                            ),
+                                          );
+                                        }),
+                                        ...List.generate(rightParts.length,
+                                            (idx) {
+                                          final item = rightParts[idx];
+                                          final isSelected =
+                                              item.key == _activePart;
+                                          final topVal = idx == 0
+                                              ? 20.0
+                                              : (idx == 1 ? 148.0 : null);
+                                          final bottomVal =
+                                              idx == 2 ? 20.0 : null;
+                                          return Positioned(
+                                            right: 6,
+                                            top: topVal,
+                                            bottom: bottomVal,
+                                            child: _buildDiagramPill(
+                                              item: item,
+                                              isSelected: isSelected,
+                                            ),
+                                          );
+                                        }),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: selectedPart.palette.cardBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    color: selectedPart.palette.borderColor,
+                                    width: 2),
                               ),
                               child: Row(
                                 children: [
-                                  const CircleAvatar(radius: 3, backgroundColor: Color(0xFF24BC6B)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Target: $currentRound / 5',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF006D39),
+                                  SizedBox(
+                                    width: 58,
+                                    height: 58,
+                                    child: Stack(
+                                      children: [
+                                        Container(
+                                          width: 58,
+                                          height: 58,
+                                          decoration: BoxDecoration(
+                                            color: _cardLowest,
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: _primaryContainer,
+                                              width: 2,
+                                            ),
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            child: Transform.scale(
+                                              scale: selectedPart.zoomScale,
+                                              alignment:
+                                                  selectedPart.zoomAlignment,
+                                              child: _buildOfflineCharacterImage(
+                                                fit: BoxFit.cover,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          right: 2,
+                                          bottom: 2,
+                                          child: Container(
+                                            width: 18,
+                                            height: 18,
+                                            decoration: const BoxDecoration(
+                                              color: _secondaryContainer,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.zoom_in,
+                                              size: 12,
+                                              color: _onSecondaryFixed,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          selectedLocalized.name,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            color: _primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          selectedLocalized.caption,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                            color: _onSurface,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () => _speakText(
+                                      selectedLocalized.caption,
+                                      playChime: true,
+                                    ),
+                                    child: Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: _isSpeaking
+                                            ? _primaryContainer
+                                            : _secondaryContainer,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        _isSpeaking
+                                            ? Icons.graphic_eq
+                                            : Icons.volume_up,
+                                        color: _isSpeaking
+                                            ? Colors.white
+                                            : _onSecondaryFixed,
+                                        size: 20,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1340,269 +1679,993 @@ class _TouchAndFindChallengeScreenState extends State<TouchAndFindChallengeScree
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                      ),
 
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(5, (index) {
-                            int rNum = index + 1;
-                            bool isDone = rNum < currentRound;
-                            bool isActive = rNum == currentRound;
-                            bool isLocked = rNum > currentRound;
-                            return _buildRoundBadge('R-$rNum', isDone: isDone, isActive: isActive, isLocked: isLocked);
-                          }),
+                      const SizedBox(height: 18),
+
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _currentLang == 'en'
+                                ? 'Explore Body Parts'
+                                : 'باڈی پارٹس دیکھیں',
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: _primary,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _secondaryFixed,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              '+5 ⭐ each',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _secondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: partsList.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: 1.18,
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
+                        itemBuilder: (context, index) {
+                          final item = partsList[index];
+                          final loc = item.byLang(_currentLang);
+                          final earnedKey = '${_currentGrade}_${item.key}';
+                          final earned = _earnedExploreParts.contains(earnedKey);
+                          final canEarnItem = _canEarnInGrade(_currentGrade);
+                          final pal = item.palette;
 
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x0C000000), blurRadius: 10, offset: Offset(0, 4))
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            InkWell(
-                              onTap: _speakQuestion,
-                              child: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF2BB0E6),
-                                  shape: BoxShape.circle,
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () {
+                              _selectBodyPart(item.key, shouldSpeak: true);
+                              if (!earned) {
+                                if (!canEarnItem) {
+                                  _showGradeLockedMessage(_currentGrade);
+                                  return;
+                                }
+                                setState(() {
+                                  _earnedExploreParts.add(earnedKey);
+                                });
+                                _awardStarsWithDatabase(
+                                  amount: 5,
+                                  targetGrade: _currentGrade,
+                                  moduleName: 'body_parts_explore_${item.key}',
+                                  completedLessons: 1,
+                                  totalLessons: partsList.length,
+                                  minutesSpent: 1,
+                                );
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: pal.cardBg,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: earned
+                                      ? _tertiaryFixedDim
+                                      : pal.borderColor,
+                                  width: 2,
                                 ),
-                                child: const Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: pal.borderColor.withValues(alpha: 0.35),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: pal.badgeBg,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                              color: pal.borderColor,
+                                              width: 1.5),
+                                        ),
+                                        child: Icon(
+                                          item.icon,
+                                          size: 18,
+                                          color: pal.iconColor,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: earned
+                                              ? _tertiaryFixed
+                                              : _cardLowest
+                                                  .withValues(alpha: 0.85),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          earned
+                                              ? '✓ +5 ⭐'
+                                              : (canEarnItem ? '+5 ⭐' : '🔒'),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: earned
+                                                ? _tertiary
+                                                : (canEarnItem
+                                                    ? _secondary
+                                                    : _onSurfaceVariant),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              loc.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: pal.iconColor,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.volume_up,
+                                            size: 15,
+                                            color: pal.iconColor,
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        loc.shortDesc,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: _onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+
+                      const SizedBox(height: 18),
+
+                      if (isPlayGroup) ...[
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8EB),
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                                color: const Color(0xFFFFC86B), width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x14845400),
+                                blurRadius: 20,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: _primaryFixed,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          _canEarnInGrade('playgroup')
+                                              ? 'Play Group • +10 ⭐'
+                                              : 'Play Group • Locked',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: _onPrimaryFixedVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'Touch & Find Challenge',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(999),
+                                        onTap: () =>
+                                            _speakText(_touchPromptMessage),
+                                        child: Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: const BoxDecoration(
+                                            color: _secondaryContainer,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(Icons.volume_up,
+                                              color: _onSecondaryFixed,
+                                              size: 19),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(999),
+                                        onTap: _nextTouchPrompt,
+                                        child: Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            color: _cardLowest,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                                color: _surfaceContainerHighest),
+                                          ),
+                                          child: const Icon(Icons.refresh,
+                                              color: _primary, size: 19),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _secondaryFixed.withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Icon(Icons.volume_up, color: Colors.white, size: 20),
                                     Text(
-                                      'TAP ME',
-                                      style: TextStyle(
-                                        fontSize: 7,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
+                                      _touchPromptMessage,
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: _onSecondaryFixed,
+                                      ),
+                                    ),
+                                    if (_touchFeedbackText != null)
+                                      Flexible(
+                                        child: Text(
+                                          _touchFeedbackText!,
+                                          textAlign: TextAlign.end,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: _touchFeedbackSuccess
+                                                ? _tertiary
+                                                : _error,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                height: 290,
+                                decoration: BoxDecoration(
+                                  color: _cardLowest,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: _surfaceContainerHighest),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final stageSize = Size(
+                                        constraints.maxWidth,
+                                        constraints.maxHeight,
+                                      );
+                                      const imgHeight = 270.0;
+                                      final imgWidth = math.min(
+                                          stageSize.width * 0.72, 220.0);
+                                      final effectiveImgSize =
+                                          Size(imgWidth, imgHeight);
+
+                                      return GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTapUp: (details) =>
+                                            _handleCharacterStageTap(
+                                          details,
+                                          stageSize,
+                                          effectiveImgSize,
+                                        ),
+                                        child: Stack(
+                                          children: [
+                                            Center(
+                                              child: _buildOfflineCharacterImage(
+                                                width: effectiveImgSize.width,
+                                                height: effectiveImgSize.height,
+                                                fit: BoxFit.contain,
+                                              ),
+                                            ),
+                                            if (_tapRingPos != null &&
+                                                _tapRingCorrect != null)
+                                              Positioned(
+                                                left: _tapRingPos!.dx - 24,
+                                                top: _tapRingPos!.dy - 24,
+                                                child: IgnorePointer(
+                                                  child: Container(
+                                                    width: 48,
+                                                    height: 48,
+                                                    decoration: BoxDecoration(
+                                                      shape: BoxShape.circle,
+                                                      color: _tapRingCorrect!
+                                                          ? _tertiaryFixed
+                                                              .withValues(
+                                                                  alpha: 0.4)
+                                                          : _errorContainer
+                                                              .withValues(
+                                                                  alpha: 0.5),
+                                                      border: Border.all(
+                                                        color: _tapRingCorrect!
+                                                            ? _tertiaryFixedDim
+                                                            : _error,
+                                                        width: 4,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                                color: const Color(0xFF6EE7A3), width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x14005229),
+                                blurRadius: 20,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: _tertiaryFixed,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          _canEarnInGrade('kindergarten')
+                                              ? 'Kindergarten • +10 ⭐'
+                                              : 'Kindergarten • Locked',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: _onTertiaryFixed,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'Assemble Buddy',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: _resetAssemblePuzzle,
+                                    child: Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: _cardLowest,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                            color: _surfaceContainerHighest),
+                                      ),
+                                      child: const Icon(Icons.restart_alt,
+                                          color: _primary, size: 20),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _primaryFixed.withValues(alpha: 0.6),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _assembleStepIdx <
+                                                _assembleSequence.length
+                                            ? (_currentLang == 'en'
+                                                ? 'Step ${_assembleStepIdx + 1} of 4: Attach ${_assembleNames['en']![_assembleSequence[_assembleStepIdx]]}'
+                                                : 'مرحلہ ${_assembleStepIdx + 1} از 4: ${_assembleNames['ur']![_assembleSequence[_assembleStepIdx]]} لگائیں')
+                                            : (_currentLang == 'en'
+                                                ? 'All 4 Steps Complete!'
+                                                : 'تمام مراحل مکمل!'),
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: _cardLowest,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        _assembleStepIdx <
+                                                _assembleSequence.length
+                                            ? '${_assembleStepIdx + 1}/4'
+                                            : '4/4 ✓',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFDDB6),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    'Question $currentRound',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF845400),
-                                    ),
+                              if (_assembleSequenceError != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _assembleSequenceError!,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _error,
                                   ),
                                 ),
+                              ],
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: _cardLowest,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: _surfaceContainerHighest),
+                                ),
+                                child: GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: _assembleSequence.length,
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    crossAxisSpacing: 8,
+                                    mainAxisSpacing: 8,
+                                    childAspectRatio: 2.3,
+                                  ),
+                                  itemBuilder: (context, idx) {
+                                    final key = _assembleSequence[idx];
+                                    final filled = idx < _assembleStepIdx;
+                                    final label =
+                                        _assembleNames[_currentLang]![key] ??
+                                            key;
+
+                                    return Container(
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: filled
+                                            ? _tertiaryFixed
+                                            : _surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: filled
+                                              ? _tertiaryFixedDim
+                                              : _outlineVariant,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        filled
+                                            ? '✓ $label'
+                                            : '${idx + 1}. $label',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: filled
+                                              ? _onTertiaryFixed
+                                              : _onSurfaceVariant,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: _assembleSequence.map((piece) {
+                                  final used = _assembleSequence
+                                      .take(_assembleStepIdx)
+                                      .contains(piece);
+                                  return Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 2),
+                                      child: Opacity(
+                                        opacity: used ? 0.5 : 1.0,
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: () =>
+                                              _onAssemblePieceTap(piece),
+                                          child: Container(
+                                            constraints: const BoxConstraints(
+                                                minHeight: 50),
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: BoxDecoration(
+                                              color: _secondaryContainer,
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  _assembleEmojis[piece] ??
+                                                      '⭐',
+                                                  style: const TextStyle(
+                                                      fontSize: 17),
+                                                ),
+                                                Text(
+                                                  _assembleNames[_currentLang]![
+                                                          piece] ??
+                                                      piece,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: _onSecondaryFixed,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                              if (_assembleStepIdx ==
+                                  _assembleSequence.length) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: _tertiaryFixed,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        _canEarnInGrade('kindergarten')
+                                            ? '🎉 Buddy is Complete! +10 ⭐'
+                                            : '🎉 Buddy is Complete! (KG only)',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: _onTertiaryFixed,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: _cardLowest,
+                                          foregroundColor: _primary,
+                                          elevation: 0,
+                                        ),
+                                        onPressed: _resetAssemblePuzzle,
+                                        child: const Text('Play Again'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3E8FF),
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                                color: const Color(0xFFC79BFF), width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x144E1D95),
+                                blurRadius: 20,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: _primaryFixed,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          _canEarnInGrade('kindergarten')
+                                              ? 'Kindergarten • +10 ⭐'
+                                              : 'Kindergarten • Locked',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: _onPrimaryFixedVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'What Does It Do?',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    children: [
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(999),
+                                        onTap: () {
+                                          final q = _currentLang == 'en'
+                                              ? _quickMatchRounds[
+                                                      _quickMatchIdx]
+                                                  .enQuestion
+                                              : _quickMatchRounds[
+                                                      _quickMatchIdx]
+                                                  .urQuestion;
+                                          _speakText(q);
+                                        },
+                                        child: Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: const BoxDecoration(
+                                            color: _secondaryContainer,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(Icons.volume_up,
+                                              color: _onSecondaryFixed,
+                                              size: 19),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(999),
+                                        onTap: _resetQuickMatch,
+                                        child: Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            color: _cardLowest,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                                color: _surfaceContainerHighest),
+                                          ),
+                                          child: const Icon(Icons.restart_alt,
+                                              color: _primary, size: 19),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: _secondaryFixed.withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _currentLang == 'en'
+                                            ? _quickMatchRounds[_quickMatchIdx]
+                                                .enQuestion
+                                            : _quickMatchRounds[_quickMatchIdx]
+                                                .urQuestion,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: _onSecondaryFixed,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 9, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: _cardLowest,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${_quickMatchIdx + 1}/3',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (_quickMatchFeedback != null) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  _quickMatchFeedback!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _quickMatchFeedbackSuccess
+                                        ? _tertiary
+                                        : _error,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              ...List.generate(3, (idx) {
+                                final round = _quickMatchRounds[_quickMatchIdx];
+                                final optText = _currentLang == 'en'
+                                    ? round.enOptions[idx]
+                                    : round.urOptions[idx];
+                                final isCorrectHighlight =
+                                    _highlightedOptionIdx == idx;
+                                final isErrHighlight = _errorOptionIdx == idx;
+                                final optionColors = [
+                                  const Color(0xFFE3F5FF),
+                                  const Color(0xFFFFF0D6),
+                                  const Color(0xFFE3FAEC),
+                                ];
+
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(16),
+                                    onTap: () => _onQuickMatchOptionTap(idx),
+                                    child: Container(
+                                      constraints:
+                                          const BoxConstraints(minHeight: 46),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: isCorrectHighlight
+                                            ? _tertiaryFixed
+                                            : (isErrHighlight
+                                                ? _errorContainer
+                                                : optionColors[idx]),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: isCorrectHighlight
+                                              ? _tertiaryFixedDim
+                                              : (isErrHighlight
+                                                  ? _error
+                                                  : _primaryFixed),
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              optText,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: isCorrectHighlight
+                                                    ? _onTertiaryFixed
+                                                    : _primary,
+                                              ),
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.arrow_forward_ios,
+                                            size: 15,
+                                            color: _primary,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
+                              if (_quickMatchDone) ...[
                                 const SizedBox(height: 4),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFE2F7E2),
-                                    borderRadius: BorderRadius.circular(10),
+                                    color: _tertiaryFixed,
+                                    borderRadius: BorderRadius.circular(16),
                                   ),
-                                  child: Text(
-                                    '🗣️ ${roundInfo['phonics']}',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF006D39),
-                                    ),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        _currentLang == 'en'
+                                            ? '🌟 Quick Match Complete! (Total: $_stars ⭐)'
+                                            : '🌟 کوئز مکمل! (کل: $_stars ⭐)',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: _onTertiaryFixed,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ElevatedButton(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: _cardLowest,
+                                          foregroundColor: _primary,
+                                          elevation: 0,
+                                        ),
+                                        onPressed: _resetQuickMatch,
+                                        child: const Text('Play Again'),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          roundInfo['en'],
-                          style: const TextStyle(
-                            fontFamily: 'Rubik',
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF003F57),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          roundInfo['ur'],
-                          style: const TextStyle(
-                            fontFamily: 'Rubik',
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF845400),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+
+                      const SizedBox(height: 18),
+                      const Center(
+                        child: Text(
+                          '♡ 100% Safe • WonderKids Mobile',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: _onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-
-                  Container(
-                    width: double.infinity,
-                    height: 290,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x0C000000), blurRadius: 10, offset: Offset(0, 4))
-                      ],
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: 240,
-                          height: 240,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFE3F2FD),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Center(
-                            child: Text('👶', style: TextStyle(fontSize: 80)),
-                          ),
-                        ),
-                        Positioned(
-                          top: 105,
-                          left: 95,
-                          child: _buildPartTag('👁️ Eyes', onTap: () => _onBodyPartTap('eyes')),
-                        ),
-                        Positioned(
-                          top: 105,
-                          right: 95,
-                          child: _buildPartTag('👂 Ears', onTap: () => _onBodyPartTap('ears')),
-                        ),
-                        Positioned(
-                          top: 125,
-                          left: 135,
-                          child: _buildPartTag('👃 Nose', onTap: () => _onBodyPartTap('nose')),
-                        ),
-                        Positioned(
-                          top: 152,
-                          left: 135,
-                          child: _buildPartTag('👄 Mouth', onTap: () => _onBodyPartTap('mouth')),
-                        ),
-                        Positioned(
-                          bottom: 45,
-                          child: _buildPartTag('✋ Hands', onTap: () => _onBodyPartTap('hands')),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  if (errorMessage.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFDAD6),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text(
-                        errorMessage,
-                        style: const TextStyle(
-                          fontFamily: 'Rubik',
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF93000A),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-
-                  if (isAnswerCorrect)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE2F7E2),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: const Color(0xFF24BC6B), width: 1.5),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text(
-                            '🎉 Woohoo! Super Star!',
-                            style: TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF004422),
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            '⭐ +3 Golden Stars Collected! Excellent job!',
-                            style: TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF845400),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFFAA1D),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(26),
-                        ),
-                      ),
-                      onPressed: _nextQuestion,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            currentRound < 5 ? 'NEXT QUESTION' : 'FINISH ROUNDS',
-                            style: const TextStyle(
-                              fontFamily: 'Rubik',
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF2A1800),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.chevron_right, color: Color(0xFF2A1800), size: 22),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1611,721 +2674,140 @@ class _TouchAndFindChallengeScreenState extends State<TouchAndFindChallengeScree
     );
   }
 
-  Widget _buildRoundBadge(
-    String label, {
-    bool isDone = false,
-    bool isActive = false,
-    bool isLocked = false,
+  Widget _buildDiagramPill({
+    required _BodyPartInfo item,
+    required bool isSelected,
   }) {
-    Color bg = Colors.white;
-    Color border = const Color(0xFFE0E0E0);
-    Widget icon = Text(
-      label,
-      style: const TextStyle(
-        fontFamily: 'Rubik',
-        fontSize: 10,
-        fontWeight: FontWeight.bold,
-        color: Color(0xFF6E7980),
-      ),
-    );
-
-    if (isDone) {
-      bg = const Color(0xFFFFAA1D);
-      border = const Color(0xFFFFAA1D);
-      icon = const Icon(Icons.star, color: Colors.white, size: 16);
-    } else if (isActive) {
-      bg = const Color(0xFF2BB0E6);
-      border = const Color(0xFF2BB0E6);
-      icon = const Icon(Icons.auto_awesome, color: Colors.white, size: 14);
-    } else if (isLocked) {
-      bg = const Color(0xFFF0EEE8);
-      icon = const Icon(Icons.lock, color: Color(0xFFB0BEC5), size: 14);
-    }
-
-    return Column(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: bg,
-            shape: BoxShape.circle,
-            border: Border.all(color: border),
-          ),
-          alignment: Alignment.center,
-          child: icon,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'Rubik',
-            fontSize: 9,
-            fontWeight: FontWeight.bold,
-            color: isActive ? const Color(0xFF2BB0E6) : const Color(0xFF6E7980),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPartTag(String title, {required VoidCallback onTap}) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    return GestureDetector(
+      onTap: () => _selectBodyPart(item.key, shouldSpeak: true),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        constraints: const BoxConstraints(minWidth: 74, minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE0E0E0)),
+          color: isSelected ? _secondaryContainer : item.palette.cardBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: isSelected ? _secondary : item.palette.borderColor,
+            width: 2,
+          ),
           boxShadow: const [
-            BoxShadow(color: Color(0x0C000000), blurRadius: 4, offset: Offset(0, 2))
+            BoxShadow(
+              color: Color(0x26E4E2DD),
+              blurRadius: 6,
+              offset: Offset(0, 3),
+            ),
           ],
         ),
-        child: Text(
-          title,
-          style: const TextStyle(
-            fontFamily: 'Rubik',
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF1B1C19),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// =========================================================================
-// 🧩 ASSEMBLE BUDDY PUZZLE SCREEN (Cleaned: No Auto-Snap, No Offline Text, 0 Stars Start)
-// =========================================================================
-class AssembleBuddyPuzzleScreen extends StatefulWidget {
-  final int initialStars;
-  final ValueChanged<int> onStarsUpdated;
-
-  const AssembleBuddyPuzzleScreen({
-    Key? key,
-    required this.initialStars,
-    required this.onStarsUpdated,
-  }) : super(key: key);
-
-  @override
-  State<AssembleBuddyPuzzleScreen> createState() => _AssembleBuddyPuzzleScreenState();
-}
-
-class _AssembleBuddyPuzzleScreenState extends State<AssembleBuddyPuzzleScreen> {
-  late int stars;
-  int currentLevel = 1; // 1: Head, 2: Arms, 3: Legs
-  
-  bool isHeadSnapped = false;
-  bool isArmsSnapped = false;
-  bool isLegsSnapped = false;
-  bool isUrduPuzzleLang = false;
-
-  @override
-  void initState() {
-    super.initState();
-    stars = widget.initialStars; // Will be 0 initially as requested
-  }
-
-  void onPartDropped(String partType) {
-    setState(() {
-      if (partType == 'head' && !isHeadSnapped) {
-        isHeadSnapped = true;
-        stars += 3;
-        widget.onStarsUpdated(stars);
-      } else if (partType == 'arms' && !isArmsSnapped) {
-        isArmsSnapped = true;
-        stars += 3;
-        widget.onStarsUpdated(stars);
-      } else if (partType == 'legs' && !isLegsSnapped) {
-        isLegsSnapped = true;
-        stars += 3;
-        widget.onStarsUpdated(stars);
-      }
-    });
-  }
-
-  void handleNextPuzzle() {
-    setState(() {
-      if (currentLevel == 1) {
-        if (isHeadSnapped) {
-          currentLevel = 2; // Move to Arms
-        }
-      } else if (currentLevel == 2) {
-        if (isArmsSnapped) {
-          currentLevel = 3; // Move to Legs
-        }
-      } else if (currentLevel == 3) {
-        if (isLegsSnapped) {
-          Navigator.pop(context); // Finish puzzle
-        }
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    bool isCurrentDone = (currentLevel == 1 && isHeadSnapped) ||
-        (currentLevel == 2 && isArmsSnapped) ||
-        (currentLevel == 3 && isLegsSnapped);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      body: SafeArea(
-        child: Center(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 450),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Top App Bar
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            InkWell(
-                              onTap: () => Navigator.pop(context),
-                              child: Container(
-                                width: 42,
-                                height: 42,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFF0EEE8),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF006689), size: 22),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Text(
-                              'Assemble Buddy',
-                              style: TextStyle(
-                                fontFamily: 'Rubik',
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF1B1C19),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFDDB6),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 13)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$stars',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: Color(0xFF2A1800),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () => setState(() => isUrduPuzzleLang = !isUrduPuzzleLang),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFC2E8FF),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: const Color(0xFF006689), width: 1.5),
-                                ),
-                                child: Text(
-                                  isUrduPuzzleLang ? 'اردو 🇵🇰' : 'ENG 🇬🇧',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF003F57),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Level Status Card
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 6), blurRadius: 16)],
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                const Text('🏆', style: TextStyle(fontSize: 16)),
-                                const SizedBox(width: 6),
-                                Text(
-                                  isUrduPuzzleLang ? 'لیول $currentLevel از ۳' : 'Level $currentLevel of 3',
-                                  style: const TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF006689),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFDDB6),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                isUrduPuzzleLang ? 'ماسٹر کوئز' : 'Master Quiz',
-                                style: const TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF845400),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFC2E8FF).withOpacity(0.5),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.school, size: 16, color: Color(0xFF006689)),
-                              const SizedBox(width: 6),
-                              Text(
-                                isUrduPuzzleLang
-                                    ? 'کنڈرگارٹن موڈ (عمر ۴-۵) • ڈریگ اینڈ سنپ'
-                                    : 'Kindergarten Mode (Ages 4-5) • Drag & Snap',
-                                style: const TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF003F57),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: isHeadSnapped ? const Color(0xFF006D39) : const Color(0xFFFFAA1D),
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Container(
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: isArmsSnapped
-                                      ? const Color(0xFF006D39)
-                                      : (currentLevel >= 2 ? const Color(0xFFFFAA1D) : const Color(0xFFE4E2DD)),
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Container(
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: isLegsSnapped
-                                      ? const Color(0xFF006D39)
-                                      : (currentLevel >= 3 ? const Color(0xFFFFAA1D) : const Color(0xFFE4E2DD)),
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(isUrduPuzzleLang ? 'سر' : 'Head', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, color: isHeadSnapped ? const Color(0xFF006D39) : const Color(0xFF6E7980), fontWeight: FontWeight.bold)),
-                            Text(isUrduPuzzleLang ? 'بازو' : 'Arms', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, color: isArmsSnapped ? const Color(0xFF006D39) : const Color(0xFF6E7980), fontWeight: FontWeight.bold)),
-                            Text(isUrduPuzzleLang ? 'ٹانگیں' : 'Legs', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, color: isLegsSnapped ? const Color(0xFF006D39) : const Color(0xFF6E7980), fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Audio Prompt Banner
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFC2E8FF).withOpacity(0.3),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x14006689), offset: Offset(0, 4), blurRadius: 12)],
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 54,
-                          height: 54,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF2BB0E6),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: const [
-                              Icon(Icons.volume_up, color: Colors.white, size: 22),
-                              Text('TAP ME', style: TextStyle(fontFamily: 'Rubik', fontSize: 8, fontWeight: FontWeight.bold, color: Colors.white)),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                currentLevel == 1
-                                    ? (isUrduPuzzleLang ? 'سر کا ایموجی ڈریگ کر کے اوپر رکھیں! 🧩' : 'Drag Buddy\'s Head Emoji Up! 🧩')
-                                    : (currentLevel == 2
-                                        ? (isUrduPuzzleLang ? 'بازو کا ایموجی ڈریگ کریں! 💪' : 'Drag Buddy\'s Arms Emoji Up! 💪')
-                                        : (isUrduPuzzleLang ? 'ٹانگوں کا ایموجی ڈریگ کریں! 🦵' : 'Drag Buddy\'s Legs Emoji Up! 🦵')),
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF003F57)),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isUrduPuzzleLang ? 'مسنگ حصے کو نیچے سے اوپر ڈراپ کریں!' : 'Drop the missing part from below into place!',
-                                style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, color: Color(0xFF3E484F), fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Main Buddy Assembly Structure Area
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 28)],
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          constraints: const BoxConstraints(maxWidth: 280, minHeight: 310),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF5F3EE),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // Head Drop Target & Display
-                              DragTarget<String>(
-                                onAccept: (receivedData) {
-                                  if (receivedData == 'head') onPartDropped('head');
-                                },
-                                builder: (context, candidateData, rejectedData) {
-                                  return Container(
-                                    width: 70,
-                                    height: 70,
-                                    decoration: BoxDecoration(
-                                      color: isHeadSnapped ? const Color(0xFFFFDDB6) : const Color(0xFFEAE8E2),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: const Color(0xFF73FDA3), width: 3),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: isHeadSnapped
-                                        ? const Text('👦', style: TextStyle(fontSize: 36))
-                                        : const Column(
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              Icon(Icons.face, color: Color(0xFF006D39), size: 22),
-                                              Text('HEAD', style: TextStyle(fontFamily: 'Rubik', fontSize: 8, fontWeight: FontWeight.bold)),
-                                            ],
-                                          ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 6),
-
-                              // Torso / Body Structure
-                              Container(
-                                width: 130,
-                                height: 75,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF2BB0E6),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Text('👕 Torso', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-                              ),
-                              const SizedBox(height: 6),
-
-                              // Arms Drop Target & Display
-                              DragTarget<String>(
-                                onAccept: (receivedData) {
-                                  if (receivedData == 'arms') onPartDropped('arms');
-                                },
-                                builder: (context, candidateData, rejectedData) {
-                                  return Container(
-                                    width: 140,
-                                    height: 45,
-                                    decoration: BoxDecoration(
-                                      color: isArmsSnapped ? const Color(0xFFC2E8FF) : const Color(0xFFEAE8E2),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: const Color(0xFF006689), width: 2),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: isArmsSnapped
-                                        ? const Text('💪 Arms Attached', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF003F57)))
-                                        : const Text('➕ Missing Arms (Drop Here)', style: TextStyle(fontFamily: 'Rubik', fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF6E7980))),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 6),
-
-                              // Legs Drop Target & Display
-                              DragTarget<String>(
-                                onAccept: (receivedData) {
-                                  if (receivedData == 'legs') onPartDropped('legs');
-                                },
-                                builder: (context, candidateData, rejectedData) {
-                                  return Container(
-                                    width: 120,
-                                    height: 45,
-                                    decoration: BoxDecoration(
-                                      color: isLegsSnapped ? const Color(0xFFE2F7E2) : const Color(0xFFEAE8E2),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: const Color(0xFF24BC6B), width: 2),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: isLegsSnapped
-                                        ? const Text('🦵 Legs Attached', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF004422)))
-                                        : const Text('➕ Missing Legs (Drop Here)', style: TextStyle(fontFamily: 'Rubik', fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF6E7980))),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text('DRAG MISSING PARTS UPWARDS! ⬆️', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFFFAA1D))),
-                        const SizedBox(height: 14),
-
-                        // Draggable Footer Tray (Persistent Emojis)
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0EEE8),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              // Head Draggable Emoji
-                              Draggable<String>(
-                                data: 'head',
-                                feedback: Material(
-                                  color: Colors.transparent,
-                                  child: Container(
-                                    width: 55,
-                                    height: 55,
-                                    decoration: const BoxDecoration(color: Color(0xFFFFB958), shape: BoxShape.circle),
-                                    alignment: Alignment.center,
-                                    child: const Text('👦', style: TextStyle(fontSize: 28)),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 50,
-                                      height: 50,
-                                      decoration: BoxDecoration(
-                                        color: isHeadSnapped ? const Color(0xFF73FDA3) : const Color(0xFFFFB958),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(isHeadSnapped ? '✅' : '👦', style: const TextStyle(fontSize: 22)),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(isUrduPuzzleLang ? 'سر' : 'Head', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                              ),
-                              // Arms Draggable Emoji
-                              Draggable<String>(
-                                data: 'arms',
-                                feedback: Material(
-                                  color: Colors.transparent,
-                                  child: Container(
-                                    width: 55,
-                                    height: 55,
-                                    decoration: const BoxDecoration(color: Color(0xFF2BB0E6), shape: BoxShape.circle),
-                                    alignment: Alignment.center,
-                                    child: const Text('💪', style: TextStyle(fontSize: 28)),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 50,
-                                      height: 50,
-                                      decoration: BoxDecoration(
-                                        color: isArmsSnapped ? const Color(0xFF73FDA3) : const Color(0xFF2BB0E6),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(isArmsSnapped ? '✅' : '💪', style: const TextStyle(fontSize: 22)),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(isUrduPuzzleLang ? 'بازو' : 'Arms', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                              ),
-                              // Legs Draggable Emoji
-                              Draggable<String>(
-                                data: 'legs',
-                                feedback: Material(
-                                  color: Colors.transparent,
-                                  child: Container(
-                                    width: 55,
-                                    height: 55,
-                                    decoration: const BoxDecoration(color: Color(0xFF24BC6B), shape: BoxShape.circle),
-                                    alignment: Alignment.center,
-                                    child: const Text('🦵', style: TextStyle(fontSize: 28)),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 50,
-                                      height: 50,
-                                      decoration: BoxDecoration(
-                                        color: isLegsSnapped ? const Color(0xFF73FDA3) : const Color(0xFF24BC6B),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(isLegsSnapped ? '✅' : '🦵', style: const TextStyle(fontSize: 22)),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(isUrduPuzzleLang ? 'ٹانگیں' : 'Legs', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  if (isCurrentDone) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text('🎉', style: TextStyle(fontSize: 22)),
-                              const SizedBox(width: 8),
-                              Text(isUrduPuzzleLang ? 'مرحلہ مکمل ہو گیا!' : 'Level Completed!', style: const TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                              const SizedBox(width: 8),
-                              const Text('⭐', style: TextStyle(fontSize: 22)),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(color: const Color(0xFFFFB958), borderRadius: BorderRadius.circular(14)),
-                            child: Text(isUrduPuzzleLang ? '⭐ +۳ ستارے جمع ہو گئے!' : '⭐ +3 Stars Collected!', style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // Big Orange NEXT PUZZLE CTA Button with Single Arrow
-                  SizedBox(
-                    width: double.infinity,
-                    height: 56,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFFAA1D),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-                      ),
-                      onPressed: handleNextPuzzle,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            currentLevel < 3
-                                ? (isUrduPuzzleLang ? 'اگلا پزل' : 'NEXT PUZZLE')
-                                : (isUrduPuzzleLang ? 'مشن مکمل!' : 'COMPLETE PUZZLE 🎉'),
-                            style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2A1800)),
-                          ),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.arrow_forward, color: Color(0xFF2A1800)),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                ],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              item.icon,
+              size: 16,
+              color: isSelected ? _onSecondaryFixed : item.palette.iconColor,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              item.byLang(_currentLang).name,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isSelected ? _onSecondaryFixed : item.palette.iconColor,
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
+  }
+}
+
+class _PointerArrowPainter extends CustomPainter {
+  final Offset from;
+  final Offset to;
+  final double pulseValue;
+
+  const _PointerArrowPainter({
+    required this.from,
+    required this.to,
+    required this.pulseValue,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final ctrlX = (from.dx + to.dx) / 2.0;
+    final ctrlY = from.dy;
+
+    final linePaint = Paint()
+      ..color = const Color(0xFF006689)
+      ..strokeWidth = 3.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    const segments = 24;
+    final pts = <Offset>[];
+    for (int i = 0; i <= segments; i++) {
+      final t = i / segments;
+      final invT = 1.0 - t;
+      final x = invT * invT * from.dx + 2 * invT * t * ctrlX + t * t * to.dx;
+      final y = invT * invT * from.dy + 2 * invT * t * ctrlY + t * t * to.dy;
+      pts.add(Offset(x, y));
+    }
+
+    for (int i = 0; i < pts.length - 1; i++) {
+      if (i % 2 == 0) {
+        canvas.drawLine(pts[i], pts[i + 1], linePaint);
+      }
+    }
+
+    final prev = pts[pts.length - 2];
+    final angle = math.atan2(to.dy - prev.dy, to.dx - prev.dx);
+    const arrowLen = 10.0;
+    const arrowSpread = 0.52;
+
+    final p1 = Offset(
+      to.dx - arrowLen * math.cos(angle - arrowSpread),
+      to.dy - arrowLen * math.sin(angle - arrowSpread),
+    );
+    final p2 = Offset(
+      to.dx - arrowLen * math.cos(angle + arrowSpread),
+      to.dy - arrowLen * math.sin(angle + arrowSpread),
+    );
+
+    final arrowPaint = Paint()
+      ..color = const Color(0xFF006689)
+      ..style = PaintingStyle.fill;
+    final arrowPath = Path()
+      ..moveTo(to.dx, to.dy)
+      ..lineTo(p1.dx, p1.dy)
+      ..lineTo(p2.dx, p2.dy)
+      ..close();
+    canvas.drawPath(arrowPath, arrowPaint);
+
+    final outerRadius = 14.0 + (pulseValue * 4.0);
+    final outerPaint = Paint()
+      ..color =
+          const Color(0xFFFFAA1D).withValues(alpha: 0.9 - pulseValue * 0.45)
+      ..strokeWidth = 3.0
+      ..style = PaintingStyle.stroke;
+    canvas.drawCircle(to, outerRadius, outerPaint);
+
+    final innerFillPaint = Paint()
+      ..color = const Color(0xFFFFAA1D).withValues(alpha: 0.35)
+      ..style = PaintingStyle.fill;
+    final innerStrokePaint = Paint()
+      ..color = const Color(0xFF006689)
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke;
+    canvas.drawCircle(to, 7.0, innerFillPaint);
+    canvas.drawCircle(to, 7.0, innerStrokePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PointerArrowPainter oldDelegate) {
+    return oldDelegate.from != from ||
+        oldDelegate.to != to ||
+        oldDelegate.pulseValue != pulseValue;
   }
 }

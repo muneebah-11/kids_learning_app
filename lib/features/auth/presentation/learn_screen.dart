@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 import '../../modules/english/english_sub_modules_screen.dart';
 import '../../modules/body_parts/body_parts_screen.dart';
 import '../../modules/shapes_and_colors/shapes_and_colors_screen.dart';
@@ -6,8 +7,63 @@ import '../../modules/moral_stories/moral_stories_screen.dart';
 import '../../modules/maths/numbers_math_screen.dart';
 import '../../modules/islamic/islamic_learning_screen.dart';
 import '../../modules/urdu/urdu_submodules_screen.dart';
-class LearnScreen extends StatelessWidget {
-  const LearnScreen({Key? key}) : super(key: key);
+
+
+class LearnScreen extends StatefulWidget {
+  final int? childId;
+  final String? childName;
+  final String? childAge;
+  final String? childClass;
+  final String? parentEmail;
+
+  const LearnScreen({
+    Key? key,
+    this.childId,
+    this.childName,
+    this.childAge,
+    this.childClass,
+    this.parentEmail,
+  }) : super(key: key);
+
+  @override
+  State<LearnScreen> createState() => _LearnScreenState();
+}
+
+class _LearnScreenState extends State<LearnScreen> {
+  int _totalStars = 0;
+  int? _activeChildId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadActiveChildStars();
+  }
+
+Future<void> _loadActiveChildStars() async {
+    final targetId =
+        await db_helper.DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+    await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+    final report =
+        await db_helper.DatabaseHelper.instance.getReportForChild(targetId);
+
+    if (!mounted) return;
+    setState(() {
+      _activeChildId = targetId;
+      _totalStars = report.totalStars;
+    });
+  }
+
+  Future<void> _openModule(Widget screen) async {
+    final targetId = await db_helper.DatabaseHelper.instance
+        .resolveTargetChildId(_activeChildId ?? widget.childId);
+    await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+    await _loadActiveChildStars();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,12 +121,12 @@ class LearnScreen extends StatelessWidget {
                           ],
                         ),
                         child: Row(
-                          children: const [
-                            Icon(Icons.stars, color: Color(0xFFFFAA1D), size: 18),
-                            SizedBox(width: 4),
+                          children: [
+                            const Icon(Icons.stars, color: Color(0xFFFFAA1D), size: 18),
+                            const SizedBox(width: 4),
                             Text(
-                              '140',
-                              style: TextStyle(
+                              '$_totalStars',
+                              style: const TextStyle(
                                 fontFamily: 'Rubik',
                                 fontWeight: FontWeight.w900,
                                 fontSize: 13,
@@ -163,16 +219,7 @@ class LearnScreen extends StatelessWidget {
                   children: [
                     // 1. English ABC (Clickable to open sub-modules)
                     GestureDetector(
-                      onTap: () {
-                         {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const EnglishLearningDashboard(),
-    ),
-  );
-};
-                      },
+                      onTap: () => _openModule(const EnglishLearningDashboard()),
                       child: _buildModuleCard(
                         bgColor: const Color(0xFFC2E8FF).withOpacity(0.45),
                         shadowColor: const Color(0xFF2BB0E6),
@@ -187,199 +234,151 @@ class LearnScreen extends StatelessWidget {
                     ),
 
                     // 2. Urdu Haroof
-                   _buildModuleCard(
-  bgColor: const Color(0xFF73FDA3).withOpacity(0.35),
-  shadowColor: const Color(0xFF24BC6B),
-  topBadgeText: 'ا ب',
-  title: 'اردو حروف',
-  subtitle: 'الف ب پ Tracing',
-  imagePath: 'assets/images/urdu_mod.jpg',
-  iconColor: const Color(0xFF006D39),
-  buttonColor: const Color(0xFF006D39),
-  isRtl: true,
-  onAudioTap: () {},
-  onTap: () {
-    // Yahan Urdu Submodules Screen par navigate karne ka code add kar diya hai
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const UrduSubmodulesScreen(),
-      ),
-    );
-  },
-),
+                    _buildModuleCard(
+                      bgColor: const Color(0xFF73FDA3).withOpacity(0.35),
+                      shadowColor: const Color(0xFF24BC6B),
+                      topBadgeText: 'ا ب',
+                      title: 'اردو حروف',
+                      subtitle: 'الف ب پ Tracing',
+                      imagePath: 'assets/images/urdu_mod.jpg',
+                      iconColor: const Color(0xFF006D39),
+                      buttonColor: const Color(0xFF006D39),
+                      isRtl: true,
+                      onAudioTap: () {},
+                      onTap: () => _openModule(const UrduSubmodulesScreen()),
+                    ),
 
                     // 3. Numbers
-                   GestureDetector(
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const NumbersMathScreen(),
-      ),
-    );
-  },
-  child: _buildModuleCard(
-    bgColor: const Color(0xFFFFDDB6).withOpacity(0.6),
-    shadowColor: const Color(0xFFFFAA1D),
-    topBadgeText: '123',
-    title: 'Numbers',
-    subtitle: 'Math & Counting',
-    imagePath: 'assets/images/numbers_mod.jpg',
-    iconColor: const Color(0xFF845400),
-    buttonColor: const Color(0xFFFFAA1D),
-    onAudioTap: () {},
-  ),
-),
+                    GestureDetector(
+                      onTap: () => _openModule(const NumbersMathScreen()),
+                      child: _buildModuleCard(
+                        bgColor: const Color(0xFFFFDDB6).withOpacity(0.6),
+                        shadowColor: const Color(0xFFFFAA1D),
+                        topBadgeText: '123',
+                        title: 'Numbers',
+                        subtitle: 'Math & Counting',
+                        imagePath: 'assets/images/numbers_mod.jpg',
+                        iconColor: const Color(0xFF845400),
+                        buttonColor: const Color(0xFFFFAA1D),
+                        onAudioTap: () {},
+                      ),
+                    ),
+
                     // 4. Body Parts
-                    // 4. Body Parts
-// 4. Body Parts
-GestureDetector(
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const BodyPartsHomeScreen(),
-      ),
-    );
-  },
-  child: _buildModuleCard(
-    bgColor: const Color(0xFF78D1FF).withOpacity(0.35),
-    shadowColor: const Color(0xFF2BB0E6),
-    topBadgeWidget: const Icon(Icons.mood, color: Color(0xFF006689), size: 24),
-    title: 'Body Parts',
-    subtitle: 'Learn Anatomy',
-    imagePath: 'assets/images/body_mod.jpg',
-    iconColor: const Color(0xFF006689),
-    buttonColor: const Color(0xFF006689),
-    onAudioTap: () {
-      // Yahan speaker icon par click ka code agar rakhna ho toh rakhein
-    },
-  ),
-),
+                    GestureDetector(
+                      onTap: () => _openModule(const BodyPartsRecognitionScreen()),
+                      child: _buildModuleCard(
+                        bgColor: const Color(0xFF78D1FF).withOpacity(0.35),
+                        shadowColor: const Color(0xFF2BB0E6),
+                        topBadgeWidget: const Icon(Icons.mood, color: Color(0xFF006689), size: 24),
+                        title: 'Body Parts',
+                        subtitle: 'Learn Anatomy',
+                        imagePath: 'assets/images/body_mod.jpg',
+                        iconColor: const Color(0xFF006689),
+                        buttonColor: const Color(0xFF006689),
+                        onAudioTap: () {},
+                      ),
+                    ),
 
                     // 5. Shapes & Colors
-                   
+                    _buildModuleCard(
+                      bgColor: const Color(0xFFFFDAD6).withOpacity(0.5),
+                      shadowColor: const Color(0xFFBA1A1A),
+                      topBadgeWidget: const Icon(Icons.category, color: Color(0xFFBA1A1A), size: 22),
+                      title: 'Shapes & Colors',
+                      subtitle: 'Rainbow Palette',
+                      imagePath: 'assets/images/shapes_mod.jpg',
+                      iconColor: const Color(0xFFBA1A1A),
+                      buttonColor: const Color(0xFFBA1A1A),
+                      onAudioTap: () {},
+                      onTap: () => _openModule(const ShapesAndColorsScreen()),
+                    ),
 
-_buildModuleCard(
-  bgColor: const Color(0xFFFFDAD6).withOpacity(0.5),
-  shadowColor: const Color(0xFFBA1A1A),
-  topBadgeWidget: const Icon(Icons.category, color: Color(0xFFBA1A1A), size: 22),
-  title: 'Shapes & Colors',
-  subtitle: 'Rainbow Palette',
-  imagePath: 'assets/images/shapes_mod.jpg',
-  iconColor: const Color(0xFFBA1A1A),
-  buttonColor: const Color(0xFFBA1A1A),
-  onAudioTap: () {},
-  onTap: () {
-    print("Shapes & Colors card tapped!");
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const ShapesAndColorsScreen(),
-      ),
-    );
-  },
-),
                     // 6. Islamic Learning
-                   _buildModuleCard(
-  bgColor: const Color(0xFF53DF8A).withOpacity(0.25),
-  shadowColor: const Color(0xFF006D39),
-  topBadgeWidget: const Icon(Icons.nightlight, color: Color(0xFF006D39), size: 22),
-  title: 'Islamic Learning',
-  subtitle: 'Bismillah, Duas & Kalma',
-  imagePath: 'assets/images/islamic_mod.jpg',
-  iconColor: const Color(0xFF006D39),
-  buttonColor: const Color(0xFF006D39),
-  onAudioTap: () {},
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const IslamicLearningScreen(),
-      ),
-    );
-  },
-),
+                    _buildModuleCard(
+                      bgColor: const Color(0xFF53DF8A).withOpacity(0.25),
+                      shadowColor: const Color(0xFF006D39),
+                      topBadgeWidget: const Icon(Icons.nightlight, color: Color(0xFF006D39), size: 22),
+                      title: 'Islamic Learning',
+                      subtitle: 'Bismillah, Duas & Kalma',
+                      imagePath: 'assets/images/islamic_mod.jpg',
+                      iconColor: const Color(0xFF006D39),
+                      buttonColor: const Color(0xFF006D39),
+                      onAudioTap: () {},
+                      onTap: () => _openModule(const IslamicLearningScreen()),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
 
                 // 7. Stories & Rhymes Banner Card
-             GestureDetector(
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => MoralStoriesScreen(),
-      ),
-    );
-  },
-  child: Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFB958).withOpacity(0.35),
-      borderRadius: BorderRadius.circular(22),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0xFF845400),
-          offset: Offset(0, 4),
-          blurRadius: 0,
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.asset(
-            'assets/images/kids_playroom_bg.jpg',
-            width: 60,
-            height: 55,
-            fit: BoxFit.cover,
-          ),
-        ),
-        const SizedBox(width: 12),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children:[
-              Text(
-                'Moral Stories',
-                style: TextStyle(
-                  fontFamily: 'Rubik',
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFF1B1C19),
+                GestureDetector(
+                  onTap: () => _openModule(MoralStoriesScreen()),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFB958).withOpacity(0.35),
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0xFF845400),
+                          offset: Offset(0, 4),
+                          blurRadius: 0,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Image.asset(
+                            'assets/images/kids_playroom_bg.jpg',
+                            width: 60,
+                            height: 55,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Moral Stories',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Magical Tales & Audio',
+                                style: TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF845400),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF845400),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.volume_up, color: Colors.white, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Magical Tales & Audio',
-                style: TextStyle(
-                  fontFamily: 'Nunito Sans',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF845400),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          width: 40,
-          height: 40,
-          decoration: const BoxDecoration(
-            color: Color(0xFF845400),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.volume_up, color: Colors.white, size: 20),
-        ),
-      ],
-    ),
-  ),
-),
-const SizedBox(height: 20),
+                const SizedBox(height: 20),
               ],
             ),
           ),

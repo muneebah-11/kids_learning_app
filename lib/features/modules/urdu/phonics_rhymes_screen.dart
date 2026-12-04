@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 
 class PhonicItem {
   final String char;
@@ -23,15 +23,51 @@ class PhonicItem {
   });
 }
 
+String _resolvePhonicsGradeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase();
+  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+    return 'kg';
+  }
+  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+    return 'pg';
+  }
+
+  final String ageStr = (childAge ?? '').toString();
+  final int? parsedAge = int.tryParse(ageStr.trim());
+  if (parsedAge != null) {
+    return parsedAge >= 4 ? 'kg' : 'pg';
+  }
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return 'kg';
+  }
+  return 'pg';
+}
+
+Future<int> _resolvePhonicsChildId(int? providedChildId) async {
+  final int targetId = await db_helper.DatabaseHelper.instance
+      .resolveTargetChildId(providedChildId);
+  await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+  return targetId;
+}
+
 class PhonicsAndRhymesScreen extends StatefulWidget {
-  const PhonicsAndRhymesScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const PhonicsAndRhymesScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<PhonicsAndRhymesScreen> createState() => _PhonicsAndRhymesScreenState();
 }
 
 class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
-  String currentGrade = 'pg'; // 'pg' | 'kg'
+  late String currentGrade; // 'pg' | 'kg'
   int totalStars = 0;
   String? activePlayingCard;
   FlutterTts? flutterTts;
@@ -85,6 +121,7 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
   @override
   void initState() {
     super.initState();
+    currentGrade = _resolvePhonicsGradeFromAge(widget.childAge, widget.childClass);
     _initTts();
     _loadUserProgressFromDatabase();
   }
@@ -102,20 +139,43 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
 
   Future<void> _loadUserProgressFromDatabase() async {
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolvePhonicsChildId(widget.childId);
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
       setState(() {
-        totalStars = 0;
+        totalStars = report.totalStars;
       });
     } catch (e) {
       debugPrint("Database load error: $e");
     }
   }
 
-  Future<void> _updateDatabaseStars(int addedStars) async {
+  Future<void> _updateDatabaseStars(int addedStars, {String? itemKey}) async {
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolvePhonicsChildId(widget.childId);
+      final String suffix = currentGrade == 'kg' ? 'kg' : 'pg';
+      final String moduleKey = itemKey != null
+          ? 'urdu_rhymes_${suffix}_$itemKey'
+          : 'urdu_rhymes_$suffix';
+
+      await db_helper.DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: moduleKey,
+        subjectKey: 'urdu_haroof',
+        starsEarned: addedStars,
+        completedLessons: 1,
+        totalLessons: 1,
+        minutesSpent: 1,
+      );
+
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
       setState(() {
-        totalStars += addedStars;
+        totalStars = report.totalStars;
       });
     } catch (e) {
       debugPrint("Database update error: $e");
@@ -123,7 +183,7 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
   }
 
   Future<void> _triggerSound(String cardKey, String rhymeText) async {
-    _updateDatabaseStars(5); // Adds +5 Stars per click
+    await _updateDatabaseStars(5, itemKey: cardKey); // Adds +5 Stars per click
 
     setState(() {
       activePlayingCard = cardKey;
@@ -138,6 +198,7 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
       debugPrint("TTS speak error: $e");
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 
 void main() {
   runApp(const WonderKidsApp());
@@ -48,7 +49,7 @@ class QuizQuestion {
   final String questionText;
   final String emoji;
   final String correctAnswer;
-  final List<Map<String, String>> options;
+  final List options;
 
   QuizQuestion({
     required this.questionText,
@@ -58,17 +59,77 @@ class QuizQuestion {
   });
 }
 
+bool _resolveIsPlayGroupFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase();
+  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+    return false;
+  }
+  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+    return true;
+  }
+
+  final String ageStr = (childAge ?? '').toString();
+  final int? parsedAge = int.tryParse(ageStr.trim());
+  if (parsedAge != null) {
+    return parsedAge < 4;
+  }
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return false;
+  }
+  return true;
+}
+
+Future<int> _resolveTargetChildId(int? providedChildId) async {
+  final int targetId = await db_helper.DatabaseHelper.instance
+      .resolveTargetChildId(providedChildId);
+  await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+  return targetId;
+}
+
+Future<void> _saveEnglishProgress({
+  required int? childId,
+  required String baseModuleName,
+  required bool isPlayGroup,
+  required int starsEarned,
+  int completedLessons = 1,
+  int totalLessons = 1,
+  int minutesSpent = 1,
+}) async {
+  if (starsEarned <= 0 && completedLessons <= 0) return;
+  final int targetChildId = await _resolveTargetChildId(childId);
+  final String ageSuffix = isPlayGroup ? 'pg' : 'kg';
+  await db_helper.DatabaseHelper.instance.saveChildProgress(
+    childId: targetChildId,
+    moduleName: '${baseModuleName}_$ageSuffix',
+    subjectKey: 'english',
+    starsEarned: starsEarned,
+    completedLessons: completedLessons,
+    totalLessons: totalLessons,
+    minutesSpent: minutesSpent,
+  );
+}
+
 class LearnAlphabetsScreen extends StatefulWidget {
-  const LearnAlphabetsScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const LearnAlphabetsScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<LearnAlphabetsScreen> createState() => _LearnAlphabetsScreenState();
 }
 
 class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
-  bool isPlayGroup = true;
+  late bool isPlayGroup;
   int selectedIndex = 0;
-  int totalStars = 140;
+  int totalStars = 0;
+  int? _resolvedChildId;
 
   // Real Text-To-Speech Engine Setup
   final FlutterTts flutterTts = FlutterTts();
@@ -76,7 +137,20 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
   @override
   void initState() {
     super.initState();
+    isPlayGroup = _resolveIsPlayGroupFromAge(widget.childAge, widget.childClass);
     _initTts();
+    _loadChildStars();
+  }
+
+  Future<void> _loadChildStars() async {
+    final int targetId = await _resolveTargetChildId(widget.childId);
+    final report =
+        await db_helper.DatabaseHelper.instance.getReportForChild(targetId);
+    if (!mounted) return;
+    setState(() {
+      _resolvedChildId = targetId;
+      totalStars = report.totalStars;
+    });
   }
 
   void _initTts() async {
@@ -90,7 +164,10 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🔊 Playing Audio: "$text"', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+        content: Text(
+          '🔊 Playing Audio: "$text"',
+          style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
+        ),
         duration: const Duration(seconds: 1),
         backgroundColor: const Color(0xFF006689),
       ),
@@ -409,7 +486,6 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                                   ],
                                 ),
                               ),
-                              
                             ],
                           ),
                         ),
@@ -510,13 +586,16 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                           onTap: () async {
                             final earnedStars = await Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (context) => LetterQuizScreen(isPlayGroup: isPlayGroup, alphabetList: alphabetList)),
+                              MaterialPageRoute(
+                                builder: (context) => LetterQuizScreen(
+                                  isPlayGroup: isPlayGroup,
+                                  alphabetList: alphabetList,
+                                  childId: _resolvedChildId ?? widget.childId,
+                                ),
+                              ),
                             );
                             if (earnedStars != null && earnedStars is int && mounted) {
-                              final newTotal = totalStars + earnedStars;
-                              setState(() {
-                                totalStars = newTotal;
-                              });
+                              await _loadChildStars();
                             }
                           },
                           child: Container(
@@ -575,7 +654,14 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
 class TracingScreen extends StatefulWidget {
   final LetterModel letter;
   final bool isPlayGroup;
-  const TracingScreen({Key? key, required this.letter, required this.isPlayGroup}) : super(key: key);
+  final int? childId;
+
+  const TracingScreen({
+    Key? key,
+    required this.letter,
+    required this.isPlayGroup,
+    this.childId,
+  }) : super(key: key);
 
   @override
   State<TracingScreen> createState() => _TracingScreenState();
@@ -653,9 +739,9 @@ class _TracingScreenState extends State<TracingScreen> {
                                         fontFamily: 'Rubik',
                                         fontSize: 90,
                                         fontWeight: FontWeight.w900,
-                                        color: widget.isPlayGroup 
-                                          ? const Color(0xFF2BB0E6).withOpacity(0.3) 
-                                          : const Color(0xFFEAE8E2).withOpacity(0.6),
+                                        color: widget.isPlayGroup
+                                            ? const Color(0xFF2BB0E6).withOpacity(0.3)
+                                            : const Color(0xFFEAE8E2).withOpacity(0.6),
                                       ),
                                     ),
                                     CustomPaint(
@@ -677,9 +763,16 @@ class _TracingScreenState extends State<TracingScreen> {
                               backgroundColor: const Color(0xFF24BC6B),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
                             ),
-                            onPressed: () {
+                            onPressed: () async {
+                              await _saveEnglishProgress(
+                                childId: widget.childId,
+                                baseModuleName: 'english_tracing_${widget.letter.capital.toLowerCase()}',
+                                isPlayGroup: widget.isPlayGroup,
+                                starsEarned: 1,
+                              );
+                              if (!mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('🎉 Great Job! Tracing Saved!')));
-                              Navigator.pop(context);
+                              Navigator.pop(context, 1);
                             },
                             child: const Text('Complete & Earn Star ⭐', style: TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
                           ),
@@ -725,7 +818,14 @@ class TracingPainter extends CustomPainter {
 class LetterQuizScreen extends StatefulWidget {
   final bool isPlayGroup;
   final List<LetterModel> alphabetList;
-  const LetterQuizScreen({Key? key, required this.isPlayGroup, required this.alphabetList}) : super(key: key);
+  final int? childId;
+
+  const LetterQuizScreen({
+    Key? key,
+    required this.isPlayGroup,
+    required this.alphabetList,
+    this.childId,
+  }) : super(key: key);
 
   @override
   State<LetterQuizScreen> createState() => _LetterQuizScreenState();
@@ -750,7 +850,7 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
 
     for (var item in widget.alphabetList) {
       List<LetterModel> otherLetters = widget.alphabetList.where((l) => l.word != item.word).toList()..shuffle(Random());
-      List<Map<String, String>> currentOptions = [
+      List currentOptions = [
         {'word': item.word, 'label': widget.isPlayGroup ? '${item.capital}${item.small} (${item.word})' : item.word.split('').join(' - ')},
         {'word': otherLetters[0].word, 'label': widget.isPlayGroup ? '${otherLetters[0].capital}${otherLetters[0].small} (${otherLetters[0].word})' : otherLetters[0].word.split('').join(' - ')},
         {'word': otherLetters[1].word, 'label': widget.isPlayGroup ? '${otherLetters[1].capital}${otherLetters[1].small} (${otherLetters[1].word})' : otherLetters[1].word.split('').join(' - ')},
@@ -803,7 +903,7 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         backgroundColor: const Color(0xFFFBF9F3),
         title: Column(
@@ -841,8 +941,17 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
                 backgroundColor: const Color(0xFFFFB958),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
               ),
-              onPressed: () {
-                Navigator.of(context).pop();
+              onPressed: () async {
+                await _saveEnglishProgress(
+                  childId: widget.childId,
+                  baseModuleName: 'english_letter_quiz',
+                  isPlayGroup: widget.isPlayGroup,
+                  starsEarned: earnedStarsTotal,
+                  completedLessons: userScore > 0 ? 1 : 0,
+                  totalLessons: 1,
+                );
+                if (!mounted) return;
+                Navigator.of(dialogContext).pop();
                 Navigator.of(context).pop(earnedStarsTotal);
               },
               child: const Text('Save & Back to Dashboard ➔', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),

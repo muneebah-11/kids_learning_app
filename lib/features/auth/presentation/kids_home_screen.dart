@@ -1,17 +1,49 @@
 import 'package:flutter/material.dart';
-import 'learn_screen.dart'; // Apni LearnScreen wali file ko yahan import kar lein
+import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'learn_screen.dart';
 
-class KidsHomeScreen extends StatelessWidget {
+class KidsHomeScreen extends StatefulWidget {
+  final int? childId;
   final String childName;
+  final String? childAge;
   final String childClass;
   final String parentEmail;
 
   const KidsHomeScreen({
     Key? key,
+    this.childId,
     required this.childName,
+    this.childAge,
     required this.childClass,
     required this.parentEmail,
   }) : super(key: key);
+
+  @override
+  State<KidsHomeScreen> createState() => _KidsHomeScreenState();
+}
+
+class _KidsHomeScreenState extends State<KidsHomeScreen> {
+  int _totalStars = 0;
+  int? _resolvedChildId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadChildStars();
+  }
+
+  Future<void> _loadChildStars() async {
+    final targetId =
+        await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+    await DatabaseHelper.instance.setActiveChildId(targetId);
+    final report = await DatabaseHelper.instance.getReportForChild(targetId);
+
+    if (!mounted) return;
+    setState(() {
+      _resolvedChildId = targetId;
+      _totalStars = report.totalStars;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,12 +112,17 @@ class KidsHomeScreen extends StatelessWidget {
                       ],
                     ),
                     child: Row(
-                      children: const [
-                        Icon(Icons.star, color: Color(0xFFFF8500), size: 18),
-                        SizedBox(width: 4),
+                      children: [
+                        const Icon(Icons.star, color: Color(0xFFFF8500), size: 18),
+                        const SizedBox(width: 4),
                         Text(
-                          '0',
-                          style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFF664000)),
+                          '$_totalStars',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14,
+                            color: Color(0xFF664000),
+                          ),
                         ),
                       ],
                     ),
@@ -113,7 +150,7 @@ class KidsHomeScreen extends StatelessWidget {
                   'assets/images/kids_playroom_bg.jpg',
                   fit: BoxFit.cover,
                 ),
-                
+
                 // 2. Soft Dark Overlay for better contrast and readability
                 Container(
                   color: Colors.black.withOpacity(0.25),
@@ -163,7 +200,7 @@ class KidsHomeScreen extends StatelessWidget {
 
                           // Welcome Heading
                           Text(
-                            'Welcome, $childName! 👋',
+                            'Welcome, ${widget.childName}! 👋',
                             style: const TextStyle(
                               fontFamily: 'Rubik',
                               fontSize: 26,
@@ -177,7 +214,7 @@ class KidsHomeScreen extends StatelessWidget {
 
                           // Subtitle
                           Text(
-                            "Ready to start your fun learning journey in $childClass today?",
+                            "Ready to start your fun learning journey in ${widget.childClass} today?",
                             style: const TextStyle(
                               fontFamily: 'Nunito Sans',
                               fontSize: 14,
@@ -203,18 +240,22 @@ class KidsHomeScreen extends StatelessWidget {
                                 ),
                                 shadowColor: const Color(0xFF004D68).withOpacity(0.5),
                               ),
-                              onPressed: () {
-                                // Button click par Modules wali LearnScreen khul jaye gi
-                                Navigator.push(
+                              onPressed: () async {
+                                final targetId = await DatabaseHelper.instance
+                                    .resolveTargetChildId(_resolvedChildId ?? widget.childId);
+                                await DatabaseHelper.instance.setActiveChildId(targetId);
+                                if (!context.mounted) return;
+                                await Navigator.push(
                                   context,
                                   MaterialPageRoute(
                                     builder: (context) => const LearnScreen(),
                                   ),
                                 );
+                                await _loadChildStars();
                               },
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
-                                children: const [
+                                children: [
                                   Icon(Icons.rocket_launch_rounded, size: 22),
                                   SizedBox(width: 8),
                                   Text(

@@ -1,8 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart' as p;
+import 'package:kids_learning_app/core/database/database_helper.dart';
 
 void main() {
   runApp(const MatchPuzzleApp());
@@ -22,59 +21,6 @@ class MatchPuzzleApp extends StatelessWidget {
       ),
       home: const MatchPuzzleScreen(),
     );
-  }
-}
-
-class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();
-  static Database? _database;
-
-  DatabaseHelper._init();
-
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB('wonderkids_math.db');
-    return _database!;
-  }
-
-  Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = p.join(dbPath, filePath);
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _createDB,
-    );
-  }
-
-  Future _createDB(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS user_progress (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        module_name TEXT,
-        stars_earned INTEGER,
-        completed_rounds INTEGER
-      )
-    ''');
-  }
-
-  Future<int> saveProgress(String module, int stars, int rounds) async {
-    final db = await instance.database;
-    return await db.insert('user_progress', {
-      'module_name': module,
-      'stars_earned': stars,
-      'completed_rounds': rounds,
-    });
-  }
-
-  Future<int> getTotalStars() async {
-    final db = await instance.database;
-    final result = await db.rawQuery('SELECT SUM(stars_earned) as total FROM user_progress');
-    if (result.isNotEmpty && result.first['total'] != null) {
-      return int.parse(result.first['total'].toString());
-    }
-    return 0;
   }
 }
 
@@ -109,7 +55,9 @@ class PuzzleItem {
 }
 
 class MatchPuzzleScreen extends StatefulWidget {
-  const MatchPuzzleScreen({Key? key}) : super(key: key);
+  final int? childId;
+
+  const MatchPuzzleScreen({Key? key, this.childId}) : super(key: key);
 
   @override
   State<MatchPuzzleScreen> createState() => _MatchPuzzleScreenState();
@@ -260,10 +208,18 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
   }
 
   Future<void> _loadInitialStars() async {
-    int savedStars = await DatabaseHelper.instance.getTotalStars();
-    setState(() {
-      starCount = savedStars;
-    });
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      final report = await DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
+      setState(() {
+        starCount = report.totalStars;
+      });
+    } catch (e) {
+      debugPrint("Match puzzle stars load error: $e");
+    }
   }
 
   @override
@@ -317,7 +273,9 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
 
       if (matchedPairs.length == activeLevelData.length) {
         Future.delayed(const Duration(milliseconds: 300), () {
-          _showCompleteModal();
+          if (mounted) {
+            _showCompleteModal();
+          }
         });
       }
     } else {
@@ -337,8 +295,24 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
     setState(() {
       starCount += 1;
     });
-    await DatabaseHelper.instance.saveProgress('Match Puzzle $currentMode', 1, activeLevelData.length);
-    
+
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      await DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: 'match_puzzle_$currentMode',
+        subjectKey: 'counting',
+        starsEarned: 1,
+        completedLessons: activeLevelData.length,
+        totalLessons: activeLevelData.length,
+        minutesSpent: 1,
+      );
+    } catch (e) {
+      debugPrint("Match puzzle progress save error: $e");
+    }
+
     if (!mounted) return;
     showDialog(
       context: context,
@@ -380,7 +354,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
               ),
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
-                children:  [
+                children: [
                   Text('⭐', style: TextStyle(fontSize: 18)),
                   SizedBox(width: 6),
                   Text('+1 Shiny Star Added!', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),

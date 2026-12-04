@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 
 class HaroofModel {
   final String id;
@@ -39,16 +39,54 @@ class QuizQuestion {
   });
 }
 
+String _resolveUrduGradeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase();
+  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+    return 'kg';
+  }
+  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+    return 'pg';
+  }
+
+  final String ageStr = (childAge ?? '').toString();
+  final int? parsedAge = int.tryParse(ageStr.trim());
+  if (parsedAge != null) {
+    return parsedAge >= 4 ? 'kg' : 'pg';
+  }
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return 'kg';
+  }
+  return 'pg';
+}
+
+Future<int> _resolveUrduChildId(int? providedChildId) async {
+  final int targetId = await db_helper.DatabaseHelper.instance
+      .resolveTargetChildId(providedChildId);
+  await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+  return targetId;
+}
+
 class UrduHaroofScreen extends StatefulWidget {
-  const UrduHaroofScreen({super.key});
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const UrduHaroofScreen({
+    super.key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  });
 
   @override
   State<UrduHaroofScreen> createState() => _UrduHaroofScreenState();
 }
 
 class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
-  String currentGrade = 'pg'; // 'pg' (3-4 Years) | 'kg' (4-5 Years)
+  late String currentGrade; // 'pg' (3-4 Years) | 'kg' (4-5 Years)
   int totalStars = 0;
+  int pgEarnedSessionStars = 0;
+  int kgEarnedSessionStars = 0;
   late FlutterTts flutterTts;
 
   int selectedIndex = 0;
@@ -137,6 +175,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
   @override
   void initState() {
     super.initState();
+    currentGrade = _resolveUrduGradeFromAge(widget.childAge, widget.childClass);
     _initTts();
     _loadUserProgressFromDatabase();
   }
@@ -155,20 +194,49 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
 
   Future<void> _loadUserProgressFromDatabase() async {
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolveUrduChildId(widget.childId);
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
       setState(() {
-        totalStars = 0; 
+        totalStars = report.totalStars;
       });
     } catch (e) {
       debugPrint("Database load error: $e");
     }
   }
 
-  Future<void> _updateDatabaseStars(int addedStars) async {
+  Future<void> _updateDatabaseStars(int addedStars, {bool isCompleted = false}) async {
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolveUrduChildId(widget.childId);
+      final bool isPg = currentGrade == 'pg';
+      final String moduleKey = isPg ? 'urdu_haroof_pg' : 'urdu_haroof_kg';
+
+      if (isPg) {
+        pgEarnedSessionStars += addedStars;
+      } else {
+        kgEarnedSessionStars += addedStars;
+      }
+
+      if (addedStars > 0 || isCompleted) {
+        await db_helper.DatabaseHelper.instance.saveChildProgress(
+          childId: childId,
+          moduleName: moduleKey,
+          subjectKey: 'urdu_haroof',
+          starsEarned: addedStars,
+          completedLessons: isCompleted ? 1 : 0,
+          totalLessons: 1,
+          minutesSpent: isCompleted ? 1 : 0,
+        );
+      }
+
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
       setState(() {
-        totalStars += addedStars;
+        totalStars = report.totalStars;
       });
     } catch (e) {
       debugPrint("Database update error: $e");
@@ -262,15 +330,16 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
   List<HaroofModel> get currentDataset => currentGrade == 'pg' ? pgLetters : kgLetters;
 
   void _openQuizDialog() {
-    // Fresh reset when opening the quiz dialog so nothing is pre-selected
     setState(() {
       pgSelectedOption = null;
       pgIsCorrect = false;
       pgFeedbackMessage = null;
+      pgIsErrorFeedback = false;
 
       kgSelectedOption = null;
       kgIsCorrect = false;
       kgFeedbackMessage = null;
+      kgIsErrorFeedback = false;
     });
 
     showModalBottomSheet(
@@ -383,17 +452,22 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 10.0),
                           child: InkWell(
-                            onTap: () {
-                              if (isCorrect) return; // Prevent multiple taps once correct
+                            onTap: () async {
+                              if (isCorrect) return;
+                              final bool matched = idx == question.correctAnswerIndex;
+                              final bool isLastQuestion = currentIndex == questions.length - 1;
+                              if (matched) {
+                                await _updateDatabaseStars(2, isCompleted: isLastQuestion);
+                              }
+                              if (!mounted) return;
                               setModalState(() {
                                 setState(() {
                                   if (isPg) {
                                     pgSelectedOption = idx;
-                                    if (idx == question.correctAnswerIndex) {
+                                    if (matched) {
                                       pgIsCorrect = true;
                                       pgIsErrorFeedback = false;
                                       pgFeedbackMessage = 'شاباش! بہت خوب 🎉 (+2 Stars)';
-                                      _updateDatabaseStars(2);
                                     } else {
                                       pgIsCorrect = false;
                                       pgIsErrorFeedback = true;
@@ -401,11 +475,10 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                     }
                                   } else {
                                     kgSelectedOption = idx;
-                                    if (idx == question.correctAnswerIndex) {
+                                    if (matched) {
                                       kgIsCorrect = true;
                                       kgIsErrorFeedback = false;
                                       kgFeedbackMessage = 'شاباش! بہت خوب 🎉 (+2 Stars)';
-                                      _updateDatabaseStars(2);
                                     } else {
                                       kgIsCorrect = false;
                                       kgIsErrorFeedback = true;
@@ -444,7 +517,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                     ),
                     const SizedBox(height: 10),
 
-                    // 💬 In-Dialog Feedback Message Box
+                    // In-Dialog Feedback Message Box
                     if (feedbackMessage != null)
                       Container(
                         width: double.infinity,
@@ -481,7 +554,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                         ),
                       ),
 
-                    // Next Question Button
+                    // Next Question / Finish Button
                     if (isCorrect)
                       SizedBox(
                         width: double.infinity,
@@ -493,35 +566,39 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             elevation: 0,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
                           ),
-                          onPressed: () {
+                          onPressed: () async {
+                            final bool atLastQuestion = currentIndex >= questions.length - 1;
+                            if (atLastQuestion) {
+                              await _updateDatabaseStars(0, isCompleted: true);
+                              if (!mounted) return;
+                              Navigator.pop(context);
+                              return;
+                            }
+
                             setModalState(() {
                               setState(() {
                                 if (isPg) {
-                                  if (pgQuizIndex < pgQuizQuestions.length - 1) {
-                                    pgQuizIndex++;
-                                  } else {
-                                    pgQuizIndex = 0;
-                                  }
+                                  pgQuizIndex++;
                                   pgSelectedOption = null;
                                   pgIsCorrect = false;
                                   pgFeedbackMessage = null;
+                                  pgIsErrorFeedback = false;
                                 } else {
-                                  if (kgQuizIndex < kgQuizQuestions.length - 1) {
-                                    kgQuizIndex++;
-                                  } else {
-                                    kgQuizIndex = 0;
-                                  }
+                                  kgQuizIndex++;
                                   kgSelectedOption = null;
                                   kgIsCorrect = false;
                                   kgFeedbackMessage = null;
+                                  kgIsErrorFeedback = false;
                                 }
                               });
                             });
                           },
                           icon: const Icon(Icons.arrow_forward, size: 20),
-                          label: const Text(
-                            'اگلا سوال (Next Question) →',
-                            style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold),
+                          label: Text(
+                            currentIndex < questions.length - 1
+                                ? 'اگلا سوال (Next Question) →'
+                                : 'مکمل اور رپورٹ میں محفوظ کریں (Finish & Save) ✓',
+                            style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold),
                           ),
                         ),
                       ),
@@ -706,7 +783,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 🖼️ Main Active Focus Card
+                  // Main Active Focus Card
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -809,7 +886,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 🎨 Grid View
+                  // Grid View
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -868,7 +945,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  // 🎮 DEDICATED QUIZ BUTTON AT THE BOTTOM
+                  // DEDICATED QUIZ BUTTON AT THE BOTTOM
                   Container(
                     width: double.infinity,
                     height: 60,

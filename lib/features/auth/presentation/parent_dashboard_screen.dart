@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../../core/database/database_helper.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 import 'signup_screen.dart';
 import 'kids_home_screen.dart';
+import 'child_report_view.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final String parentEmail;
-  final List<Map<String, dynamic>> children;
+  final List<dynamic> children;
 
   const ParentDashboardScreen({
     Key? key,
@@ -21,24 +22,41 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
   int _currentIndex = 0;
   String _selectedLang = 'en';
 
-  late List<Map<String, dynamic>> _childrenList;
+  late List<dynamic> _childrenList;
   int _selectedChildIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _childrenList = List.from(widget.children);
+    _syncActiveChildFromSelection();
+  }
+
+  Future<void> _syncActiveChildFromSelection() async {
+    if (_childrenList.isEmpty) return;
+    if (_selectedChildIndex < 0 || _selectedChildIndex >= _childrenList.length) {
+      _selectedChildIndex = 0;
+    }
+    final child = _childrenList[_selectedChildIndex];
+    final int? childId = child is Map ? child['id'] as int? : null;
+    if (childId != null && childId > 0) {
+      await db_helper.DatabaseHelper.instance.setActiveChildId(childId);
+    }
   }
 
   Future<void> _refreshChildrenList() async {
-    List<Map<String, dynamic>> updatedList =
-        await DatabaseHelper.instance.getChildrenForParent(widget.parentEmail);
+    final updatedList = await db_helper.DatabaseHelper.instance
+        .getChildrenForParent(widget.parentEmail);
+    if (!mounted) return;
     setState(() {
-      _childrenList = updatedList;
-      if (_selectedChildIndex >= _childrenList.length) {
-        _selectedChildIndex = _childrenList.isNotEmpty ? 0 : 0;
+      _childrenList = List.from(updatedList);
+      if (_childrenList.isEmpty) {
+        _selectedChildIndex = 0;
+      } else if (_selectedChildIndex >= _childrenList.length) {
+        _selectedChildIndex = _childrenList.length - 1;
       }
     });
+    await _syncActiveChildFromSelection();
   }
 
   Future<void> _confirmDeleteChild(int childId, String childName) async {
@@ -46,7 +64,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           isUrdu ? 'پروفائل حذف کریں؟' : 'Delete Profile?',
@@ -59,24 +77,24 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text(isUrdu ? 'منسوخ کریں' : 'Cancel'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFBA1A1A)),
             onPressed: () async {
-              await DatabaseHelper.instance.deleteChild(childId);
-              Navigator.pop(context);
+              await db_helper.DatabaseHelper.instance.deleteChild(childId);
+              if (!mounted) return;
+              Navigator.pop(dialogContext);
               await _refreshChildrenList();
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isUrdu ? 'پروفائل کامیابی سے حذف کر دی گئی!' : 'Profile deleted successfully!',
-                    ),
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    isUrdu ? 'پروفائل کامیابی سے حذف کر دی گئی!' : 'Profile deleted successfully!',
                   ),
-                );
-              }
+                ),
+              );
             },
             child: Text(isUrdu ? 'حذف کریں' : 'Delete', style: const TextStyle(color: Colors.white)),
           ),
@@ -91,194 +109,199 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
 
     Map<String, dynamic>? activeChild =
         _childrenList.isNotEmpty && _selectedChildIndex < _childrenList.length
-            ? _childrenList[_selectedChildIndex]
+            ? Map<String, dynamic>.from(_childrenList[_selectedChildIndex] as Map)
             : null;
 
-    String activeName = activeChild?['name'] ?? (isUrdu ? 'کوئی بچہ نہیں' : 'No Child');
-    String activeAge = activeChild?['age']?.toString() ?? '0';
-    String activeClass = activeChild?['class_program'] ?? 'N/A';
-    int? activeChildId = activeChild?['id'];
+    String activeName = (activeChild?['name'] ?? (isUrdu ? 'کوئی بچہ نہیں' : 'No Child')).toString();
+    String activeAge = (activeChild?['age'] ?? '0').toString();
+    String activeClass = (activeChild?['class_program'] ?? 'N/A').toString();
+    int? activeChildId = activeChild?['id'] as int?;
 
     String appBarTitle = '';
     if (_currentIndex == 0) {
       appBarTitle = isUrdu ? 'ڈیش بورڈ' : 'Dashboard';
     } else if (_currentIndex == 1) {
       appBarTitle = isUrdu ? 'بچوں کی فہرست' : 'Children Management';
-    } else if (_currentIndex == 2) {
-      appBarTitle = isUrdu ? 'تعلیمی رپورٹس' : 'Learning Reports';
     } else {
-      appBarTitle = isUrdu ? 'حفاظت اور ترتیبات' : 'Safety Settings';
+      appBarTitle = isUrdu ? 'تعلیمی رپورٹس' : 'Learning Reports';
     }
 
     return Scaffold(
-      body: Center(                 
-    child: ConstrainedBox(     
-      constraints: const BoxConstraints(maxWidth: 430),
-      child: Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: AppBar(
-          backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.85),
-          elevation: 0,
-          titleSpacing: 16,
-          title: Row(
-            children: [
-              Container(
-                height: 32,
-                width: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF2BB0E6),
-                  shape: BoxShape.circle,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
+          child: Scaffold(
+            backgroundColor: const Color(0xFFFBF9F3),
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(64),
+              child: AppBar(
+                backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.85),
+                elevation: 0,
+                titleSpacing: 16,
+                title: Row(
+                  children: [
+                    Container(
+                      height: 32,
+                      width: 32,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF2BB0E6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.star, color: Colors.white, size: 18),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text(
+                            'WonderKids  Hub',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF006689),
+                            ),
+                          ),
+                          Text(
+                            appBarTitle,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1B1C19),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                child: const Icon(Icons.star, color: Colors.white, size: 18),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-      child: Column(
-              
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'WonderKids  Hub',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF006689),
+                actions: [
+                  Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAE8E2),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => setState(() => _selectedLang = 'en'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _selectedLang == 'en' ? const Color(0xFF2BB0E6) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'EN',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedLang == 'en' ? Colors.white : const Color(0xFF3E484F),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        GestureDetector(
+                          onTap: () => setState(() => _selectedLang = 'ur'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _selectedLang == 'ur' ? const Color(0xFF2BB0E6) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              'اردو',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedLang == 'ur' ? Colors.white : const Color(0xFF3E484F),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    appBarTitle,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1B1C19),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.notifications_outlined, color: Color(0xFF3E484F)),
+                    onPressed: () {},
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16.0),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF006689),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.person, color: Colors.white, size: 18),
                     ),
                   ),
                 ],
               ),
-              ),
-            ],
+            ),
+            body: _currentIndex == 0
+                ? _buildDashboardContent(isUrdu, activeName, activeAge, activeClass, activeChildId)
+                : _currentIndex == 1
+                    ? _buildChildrenManagementTab(isUrdu)
+                    : _buildReportsTab(
+                        isUrdu,
+                        activeName,
+                        activeAge,
+                        activeClass,
+                        activeChildId: activeChildId,
+                      ),
+            bottomNavigationBar: BottomNavigationBar(
+              currentIndex: _currentIndex > 2 ? 0 : _currentIndex,
+              onTap: (index) async {
+                if (index > 2) return;
+                await _syncActiveChildFromSelection();
+                if (!mounted) return;
+                setState(() {
+                  _currentIndex = index;
+                });
+              },
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: Colors.white.withOpacity(0.9),
+              selectedItemColor: const Color(0xFF006689),
+              unselectedItemColor: const Color(0xFF6E7980),
+              selectedFontSize: 12,
+              unselectedFontSize: 12,
+              items: [
+                BottomNavigationBarItem(
+                  icon: const Icon(Icons.dashboard_outlined),
+                  label: isUrdu ? 'ڈیش بورڈ' : 'Dashboard',
+                ),
+                BottomNavigationBarItem(
+                  icon: const Icon(Icons.face),
+                  label: isUrdu ? 'بچے' : 'Children',
+                ),
+                BottomNavigationBarItem(
+                  icon: const Icon(Icons.insights),
+                  label: isUrdu ? 'رپورٹس' : 'Reports',
+                ),
+              ],
+            ),
           ),
-          actions: [
-            Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAE8E2),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => setState(() => _selectedLang = 'en'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _selectedLang == 'en' ? const Color(0xFF2BB0E6) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'EN',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: _selectedLang == 'en' ? Colors.white : const Color(0xFF3E484F),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  GestureDetector(
-                    onTap: () => setState(() => _selectedLang = 'ur'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _selectedLang == 'ur' ? const Color(0xFF2BB0E6) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'اردو',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: _selectedLang == 'ur' ? Colors.white : const Color(0xFF3E484F),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              icon: const Icon(Icons.notifications_outlined, color: Color(0xFF3E484F)),
-              onPressed: () {},
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 16.0),
-              child: Container(
-                width: 32,
-                height: 32,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF006689),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.person, color: Colors.white, size: 18),
-              ),
-            ),
-          ],
         ),
       ),
-      body: _currentIndex == 0
-          ? _buildDashboardContent(isUrdu, activeName, activeAge, activeClass, activeChildId)
-          : _currentIndex == 1
-              ? _buildChildrenManagementTab(isUrdu)
-              : _currentIndex == 2
-                  ? _buildReportsTab(isUrdu, activeName, activeAge, activeClass)
-                  : _buildSafetyTab(isUrdu),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white.withOpacity(0.9),
-        selectedItemColor: const Color(0xFF006689),
-        unselectedItemColor: const Color(0xFF6E7980),
-        selectedFontSize: 12,
-        unselectedFontSize: 12,
-        items: [
-          BottomNavigationBarItem(
-            icon: const Icon(Icons.dashboard_outlined),
-            label: isUrdu ? 'ڈیش بورڈ' : 'Dashboard',
-          ),
-          BottomNavigationBarItem(
-            icon: const Icon(Icons.face),
-            label: isUrdu ? 'بچے' : 'Children',
-          ),
-          BottomNavigationBarItem(
-            icon: const Icon(Icons.insights),
-            label: isUrdu ? 'رپورٹس' : 'Reports',
-          ),
-          BottomNavigationBarItem(
-            icon: const Icon(Icons.verified_user_outlined),
-            label: isUrdu ? 'حفاظت' : 'Safety',
-          ),
-        ],
-      ),
-      ),
-    ),
-      ),
     );
-    
   }
 
   // --- 1. Dashboard Tab ---
-  Widget _buildDashboardContent(bool isUrdu, String activeName, String activeAge, String activeClass, int? activeChildId) {
+  Widget _buildDashboardContent(
+    bool isUrdu,
+    String activeName,
+    String activeAge,
+    String activeClass,
+    int? activeChildId,
+  ) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
@@ -355,7 +378,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     context,
                     MaterialPageRoute(builder: (context) => const WonderKidsSignupScreen()),
                   );
-                  _refreshChildrenList();
+                  await _refreshChildrenList();
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFEAE8E2),
@@ -390,9 +413,15 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     itemBuilder: (context, index) {
                       var child = _childrenList[index];
                       bool isActive = _selectedChildIndex == index;
+                      final int? cid = child is Map ? child['id'] as int? : null;
 
                       return GestureDetector(
-                        onTap: () => setState(() => _selectedChildIndex = index),
+                        onTap: () async {
+                          setState(() => _selectedChildIndex = index);
+                          if (cid != null && cid > 0) {
+                            await db_helper.DatabaseHelper.instance.setActiveChildId(cid);
+                          }
+                        },
                         child: Container(
                           width: 230,
                           margin: const EdgeInsets.only(right: 12),
@@ -424,7 +453,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                                     ),
                                   const Spacer(),
                                   GestureDetector(
-                                    onTap: () => _confirmDeleteChild(child['id'], child['name'] ?? ''),
+                                    onTap: () => _confirmDeleteChild(cid ?? 0, (child['name'] ?? '').toString()),
                                     child: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
                                   ),
                                 ],
@@ -450,7 +479,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            child['name'] ?? '',
+                                            (child['name'] ?? '').toString(),
                                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
                                             overflow: TextOverflow.ellipsis,
                                           ),
@@ -550,18 +579,25 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         elevation: 0,
                       ),
-                      onPressed: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => KidsHomeScreen(
-        childName: activeName,
-        childClass: activeClass,
-        parentEmail: widget.parentEmail,
-      ),
-    ),
-  );
-},
+                      onPressed: () async {
+                        final int targetChildId = await db_helper.DatabaseHelper.instance
+                            .resolveTargetChildId(activeChildId);
+                        await db_helper.DatabaseHelper.instance
+                            .setActiveChildId(targetChildId);
+                        if (!mounted) return;
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => KidsHomeScreen(
+                              childName: activeName,
+                              childClass: activeClass,
+                              parentEmail: widget.parentEmail,
+                            ),
+                          ),
+                        );
+                        if (!mounted) return;
+                        await _refreshChildrenList();
+                      },
                       icon: const Icon(Icons.rocket_launch, size: 20),
                       label: Text(
                         isUrdu
@@ -599,7 +635,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     context,
                     MaterialPageRoute(builder: (context) => const WonderKidsSignupScreen()),
                   );
-                  _refreshChildrenList();
+                  await _refreshChildrenList();
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2BB0E6),
@@ -649,7 +685,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  child['name'] ?? '',
+                                  (child['name'] ?? '').toString(),
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
                                 ),
                                 const SizedBox(height: 2),
@@ -665,7 +701,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                             ),
                           ),
                           IconButton(
-                            onPressed: () => _confirmDeleteChild(child['id'], child['name'] ?? ''),
+                            onPressed: () => _confirmDeleteChild(child['id'] as int, (child['name'] ?? '').toString()),
                             icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                           ),
                         ],
@@ -678,358 +714,21 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
     );
   }
 
-  // --- 3. Reports Tab (Shifted Milestone, Stats & Subject Mastery Here) ---
-  Widget _buildReportsTab(bool isUrdu, String activeName, String activeAge, String activeClass) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: const Offset(0, 5))],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 24,
-                      backgroundColor: Color(0xFFC2E8FF),
-                      child: Icon(Icons.insights, color: Color(0xFF006689)),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$activeName ${isUrdu ? 'کی کارکردگی کی رپورٹ' : 'Learning Report'}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-                        ),
-                        Text(
-                          '${isUrdu ? 'عمر' : 'Ages'} $activeAge • $activeClass',
-                          style: const TextStyle(fontSize: 12, color: Color(0xFF3E484F)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Milestone Gauge
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF5F3EE),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            isUrdu ? 'نصاب میں پیش رفت' : 'Curriculum Milestone',
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF006D39)),
-                          ),
-                          const Text('0%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF006D39))),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: const LinearProgressIndicator(
-                          value: 0.0,
-                          backgroundColor: Color(0xFFEAE8E2),
-                          valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF24BC6B)),
-                          minHeight: 10,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            isUrdu ? 'سیکھنا شروع کریں!' : 'Ready to Start Learning!',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF3E484F)),
-                          ),
-                          Text(
-                            isUrdu ? '0 / 22 ماڈیولز مکمل' : '0 / 22 Modules Cleared',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF3E484F)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // 3 Metric Tiles
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFDDB6).withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.star, color: Color(0xFF845400), size: 18),
-                            const Text('0', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
-                            Text(
-                              isUrdu ? 'ستارے جیتے' : 'Stars Earned',
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF845400), fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF73FDA3).withOpacity(0.3),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.military_tech, color: Color(0xFF006D39), size: 18),
-                            const Text('0', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
-                            Text(
-                              isUrdu ? 'بیجز ملے' : 'Badges Won',
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF006D39), fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFC2E8FF).withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.timer, color: Color(0xFF006689), size: 18),
-                            const Text('0m', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF001E2C))),
-                            Text(
-                              isUrdu ? 'حد: 45m' : 'Cap: 45m',
-                              style: const TextStyle(fontSize: 10, color: Color(0xFF006689), fontWeight: FontWeight.bold),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Subject Mastery Title
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isUrdu ? 'مضامین پر مہارت (7 ٹریکس)' : 'Subject Mastery (7 Tracks)',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-              ),
-              Text(
-                isUrdu ? 'نیا سفر' : 'New Journey',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF3E484F)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // 7 Core Subjects Progress List
-          _buildSubjectCard('🔤', isUrdu ? 'انگریزی فونکس اور حروف' : 'English Phonics & ABCs', isUrdu ? 'حروف کی آوازیں' : 'A-Z Sounds & Alphabets', 0.0, '0%', const Color(0xFFC2E8FF), const Color(0xFF2BB0E6)),
-          _buildSubjectCard('🌙', isUrdu ? 'اردو حروف (الف، ب، پ)' : 'Urdu Haroof (الف، ب، پ)', isUrdu ? 'حروف تہجی' : 'Haroof-e-Tahaji', 0.0, '0%', const Color(0xFF73FDA3), const Color(0xFF24BC6B)),
-          _buildSubjectCard('🔢', isUrdu ? 'اعداد اور گنتی' : 'Numbers & Counting', isUrdu ? 'اعداد 1-20' : 'Numbers 1–20', 0.0, '0%', const Color(0xFFFFDDB6), const Color(0xFFFFAA1D)),
-          _buildSubjectCard('✏️', isUrdu ? 'انگلیوں سے لکیریں بنانا' : 'Finger Tracing & Strokes', isUrdu ? 'حروف اور لکیریں' : 'Letters & Curves', 0.0, '0%', const Color(0xFFFFDAD6), const Color(0xFFBA1A1A)),
-          _buildSubjectCard('🎵', isUrdu ? 'بچوں کے نغمے اور نظمیں' : 'Nursery Rhymes & Songs', isUrdu ? 'شاعری اور دُھنیں' : 'Poetry & Melodies', 0.0, '0%', const Color(0xFFE4E2DD), const Color(0xFF006689)),
-          _buildSubjectCard('🧸', isUrdu ? 'چھوٹے کھیل اور سرگرمیاں' : 'Mini Games & Activities', isUrdu ? 'اشکال کا کھیل' : 'Geometric Shapes & Sorting', 0.0, '0%', const Color(0xFFFFB958), const Color(0xFF845400)),
-          _buildSubjectCard('🤲', isUrdu ? 'اسلامی دعائیں اور آداب' : 'Islamic Duas & Manners', isUrdu ? 'دعائیں اور آداب' : 'Bedtime Dua & Table Etiquette', 0.0, '0%', const Color(0xFF53DF8a), const Color(0xFF006D39)),
-
-          const SizedBox(height: 16),
-
-          // Download PDF Report Section
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0EEE8),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: const Color(0xFF006689), borderRadius: BorderRadius.circular(12)),
-                      child: const Icon(Icons.picture_as_pdf, color: Colors.white, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isUrdu ? 'ہفتہ وار تعلیمی رپورٹ (PDF)' : 'Weekly Learning Report (PDF)',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-                          ),
-                          Text(
-                            isUrdu ? 'تفصیلی رپورٹ اور خلاصہ' : 'Detailed phonics & screen duration summary',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF3E484F)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    onPressed: () {},
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFF006689),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                    ),
-                    icon: const Icon(Icons.download, size: 18),
-                    label: Text(
-                      isUrdu ? 'PDF ڈاؤن لوڈ کریں' : 'Download PDF',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 30),
-        ],
-      ),
-    );
-  }
-
-  // --- 4. Safety Tab ---
-  Widget _buildSafetyTab(bool isUrdu) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            isUrdu ? 'والدین کی حفاظتی ترتیبات' : 'Parental Safety & Screen Time',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            isUrdu
-                ? 'یہاں سے آپ اپنے بچے کا یومیہ اسکرین ٹائم اور پن (PIN) محفوظ کر سکتے ہیں۔'
-                : 'Manage daily screen time limits and secure your app with a parent PIN.',
-            style: const TextStyle(color: Color(0xFF3E484F), fontSize: 13),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lock_outline, color: Color(0xFF006689)),
-                    const SizedBox(width: 12),
-                    Text(
-                      isUrdu ? 'پیرنٹ پن سیٹ کریں' : 'Set Parent PIN',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-                const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSubjectCard(
-    String emoji,
-    String title,
-    String subtitle,
-    double progress,
-    String percent,
-    Color iconBg,
-    Color progressColor,
-  ) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6, offset: const Offset(0, 2))],
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(10)),
-                    alignment: Alignment.center,
-                    child: Text(emoji, style: const TextStyle(fontSize: 18)),
-                  ),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                      Text(subtitle, style: const TextStyle(fontSize: 11, color: Color(0xFF3E484F))),
-                    ],
-                  ),
-                ],
-              ),
-              Text(percent, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: progressColor)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: progress,
-              backgroundColor: const Color(0xFFEAE8E2),
-              valueColor: AlwaysStoppedAnimation<Color>(progressColor),
-              minHeight: 6,
-            ),
-          ),
-        ],
-      ),
+  // --- 3. Reports Tab ---
+  Widget _buildReportsTab(
+    bool isUrdu,
+    String activeName,
+    String activeAge,
+    String activeClass, {
+    int? activeChildId,
+  }) {
+    return ChildReportView(
+      key: ValueKey('report_${activeChildId ?? 0}_$_currentIndex'),
+      isUrdu: isUrdu,
+      activeName: activeName,
+      activeAge: activeAge,
+      activeClass: activeClass,
+      activeChildId: activeChildId,
     );
   }
 }

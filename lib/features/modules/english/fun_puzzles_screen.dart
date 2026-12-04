@@ -1,508 +1,527 @@
-import 'dart:math';
+import 'dart:async';
 import 'package:flutter/material.dart';
-void main() {
-  runApp(const WonderKidsActivitiesApp());
-}
+import 'package:kids_learning_app/core/database/database_helper.dart';
 
-class WonderKidsActivitiesApp extends StatelessWidget {
-  const WonderKidsActivitiesApp({Key? key}) : super(key: key);
+class PuzzleRoundData {
+  final String prompt;
+  final String targetLabel;
+  final String answer;
+  final List<String> choices;
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'WonderKids - Fun Activities & Puzzles',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFBF9F3),
-        fontFamily: 'Rubik',
-      ),
-      home: const FunActivitiesScreen(),
-    );
-  }
-}
-
-// Data Model for Activities & Puzzles (A to Z)
-class ActivityItem {
-  final String letter;
-  final String smallLetter;
-  final String word;
-  final String emoji;
-  final String imageUrl;
-  final List<String> kgOptions; // Multiple options for Kindergarten mode
-
-  ActivityItem({
-    required this.letter,
-    required this.smallLetter,
-    required this.word,
-    required this.emoji,
-    required this.imageUrl,
-    required this.kgOptions,
+  const PuzzleRoundData({
+    required this.prompt,
+    required this.targetLabel,
+    required this.answer,
+    required this.choices,
   });
 }
 
-class FunActivitiesScreen extends StatefulWidget {
-  const FunActivitiesScreen({Key? key}) : super(key: key);
+class PuzzleActivityData {
+  final String id;
+  final String title;
+  final String desc;
+  final String category;
+  final IconData icon;
+  final List<PuzzleRoundData> rounds;
 
-  @override
-  State<FunActivitiesScreen> createState() => _FunActivitiesScreenState();
+  const PuzzleActivityData({
+    required this.id,
+    required this.title,
+    required this.desc,
+    required this.category,
+    required this.icon,
+    required this.rounds,
+  });
 }
 
-class _FunActivitiesScreenState extends State<FunActivitiesScreen> {
-  bool isPlayGroup = true; // true = Play Group (3-4), false = Kinder (4-5)
-  int totalStars = 140;
-  int currentItemIndex = 0;
-  bool isLoading = true;
+class FunActivitiesPuzzlesScreen extends StatefulWidget {
+  final int? childId;
+  final int? initialStars;
+  final ValueChanged<int>? onStarsSaved;
 
-  // Full A to Z Dataset for Offline Mode Puzzles
-  List<ActivityItem> activityDataset = [
-    ActivityItem(
-      letter: 'A',
-      smallLetter: 'a',
-      word: 'Apple',
-      emoji: '🍎',
-      imageUrl: 'https://lh3.googleusercontent.com/aida/AEtjO1V3kP38V90a59xL2hX9kXyH5-N3gGzQ4aL9Q4mP0tU-2A_B3C4D5E6F7G8H9I0J',
-      kgOptions: ['Apple 🍎', 'Ant 🐜', 'Airplane ✈️', 'Ball ⚽'],
+  const FunActivitiesPuzzlesScreen({
+    super.key,
+    this.childId,
+    this.initialStars,
+    this.onStarsSaved,
+  });
+
+  @override
+  State<FunActivitiesPuzzlesScreen> createState() =>
+      _FunActivitiesPuzzlesScreenState();
+}
+
+class _FunActivitiesPuzzlesScreenState
+    extends State<FunActivitiesPuzzlesScreen> {
+  // Exact theme palette from HTML / screenshot
+  static const Color _bgSurface = Color(0xFFFBF9F3);
+  static const Color _cardWhite = Color(0xFFFFFFFF);
+  static const Color _surfaceLow = Color(0xFFF5F3EE);
+  static const Color _surfaceContainer = Color(0xFFF0EEE8);
+  static const Color _surfaceVariant = Color(0xFFE4E2DD);
+  static const Color _primary = Color(0xFF004D68);
+  static const Color _primaryContainer = Color(0xFF006689);
+  static const Color _primaryFixed = Color(0xFFC2E8FF);
+  static const Color _onPrimaryFixed = Color(0xFF001E2C);
+  static const Color _onPrimaryFixedVariant = Color(0xFF004D68);
+  static const Color _secondary = Color(0xFF845400);
+  static const Color _secondaryContainer = Color(0xFFFFAA1D);
+  static const Color _secondaryFixed = Color(0xFFFFDDB6);
+  static const Color _onSecondaryFixed = Color(0xFF2A1800);
+  static const Color _tertiary = Color(0xFF005229);
+  static const Color _tertiaryFixed = Color(0xFF73FDA3);
+  static const Color _onTertiaryFixed = Color(0xFF00210D);
+  static const Color _errorContainer = Color(0xFFFFDAD6);
+  static const Color _onErrorContainer = Color(0xFF93000A);
+  static const Color _onSurface = Color(0xFF1B1C19);
+  static const Color _onSurfaceVariant = Color(0xFF40484D);
+  static const Color _outlineVariant = Color(0xFFBFC8CE);
+
+  String _currentGrade = 'playgroup'; // 'playgroup' | 'kindergarten'
+  int _totalStars = 0;
+  int? _resolvedChildId;
+  bool _starBadgePop = false;
+  final Set<String> _savedPuzzleIdsInSession = <String>{};
+
+  static const List<PuzzleActivityData> _playGroupActivities = [
+    PuzzleActivityData(
+      id: 'pg-1',
+      title: 'Drag Letter to Picture',
+      desc: 'Match letters A, B, and C to their friendly pictures.',
+      category: 'Letters',
+      icon: Icons.abc,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Match the letter to the Apple!',
+          targetLabel: '🍎 Apple',
+          answer: 'A',
+          choices: ['A', 'B', 'C'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the letter to the Cat!',
+          targetLabel: '🐱 Cat',
+          answer: 'C',
+          choices: ['A', 'B', 'C'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the letter to the Cake!',
+          targetLabel: '🎂 Cake',
+          answer: 'C',
+          choices: ['B', 'C', 'A'],
+        ),
+      ],
     ),
-    ActivityItem(
-      letter: 'B',
-      smallLetter: 'b',
-      word: 'Ball',
-      emoji: '⚽',
-      imageUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAonZFSm-jhPmPzFFNfa3iKKW7bh21qRmIcV_YcH_6xQLWh5HRUOjaMZuqPVnHPwR5v0SCASlCpJWKgBwEOmKR07gdEm0EQlR7eViOgcwrtDMOJFAPc-N8QIhi3xBGufGzSUnFHPo6GVfpDXrEJJ0djsK3_Ov1C2dAjgQfBMY1Lz0Tr9-_aO-zBFKlWMJR3Ottdzc1cBG4a-MHnuLtHxdSUAp53xEI4mI2TlNeonlfd0bb7nHh7e-g',
-      kgOptions: ['Ball ⚽', 'Butterfly 🦋', 'Banana 🍌', 'Cat 🐱'],
+    PuzzleActivityData(
+      id: 'pg-2',
+      title: 'Big & Little Letter Pairs',
+      desc: 'Pair lowercase letters a, b, and d with their big capitals.',
+      category: 'Matching',
+      icon: Icons.text_fields,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Find the little partner for BIG A!',
+          targetLabel: 'BIG A',
+          answer: 'a',
+          choices: ['a', 'b', 'd'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Find the little partner for BIG B!',
+          targetLabel: 'BIG B',
+          answer: 'b',
+          choices: ['a', 'b', 'd'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Find the little partner for BIG D!',
+          targetLabel: 'BIG D',
+          answer: 'd',
+          choices: ['a', 'b', 'd'],
+        ),
+      ],
     ),
-    ActivityItem(
-      letter: 'C',
-      smallLetter: 'c',
-      word: 'Cat',
-      emoji: '🐱',
-      imageUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAeBoTCc3tB-3pxrJlRiWvGyuS9fasRc4RPJDKroa6fssaKRRjm6HFLO6pwx4oiXHj4br_wJkmTarIMZlV27nfxBZfVgH2UJskjNThLw49irRj97xyWRo54OCsOgMGLb0pHBF2qnxDPEVuXLz3W1iQRp8PNfr0UqUb3txqGppd7jWbJGNHHOGO-DkYpeV7sjlJGsuRnJxUcjXeUBjsPj_Sx18AU5m6RrKUcMWfcGq3hzA3hyYMYapo',
-      kgOptions: ['Cat 🐱', 'Car 🚗', 'Cup ☕', 'Apple 🍎'],
+    PuzzleActivityData(
+      id: 'pg-3',
+      title: 'Shadow & Silhouette Match',
+      desc: 'Drag cute shapes into their matching shadow silhouettes.',
+      category: 'Shapes',
+      icon: Icons.pets,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Match the Kitty to its shadow!',
+          targetLabel: '🐱 Kitty Shadow',
+          answer: '🐱',
+          choices: ['🐱', '🦆', '⭐'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the Duck to its shadow!',
+          targetLabel: '🦆 Duck Shadow',
+          answer: '🦆',
+          choices: ['🐱', '🦆', '⭐'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the Star to its shadow!',
+          targetLabel: '⭐ Star Shadow',
+          answer: '⭐',
+          choices: ['🐱', '🦆', '⭐'],
+        ),
+      ],
     ),
-    ActivityItem(
-      letter: 'D',
-      smallLetter: 'd',
-      word: 'Duck',
-      emoji: '🦆',
-      imageUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDllXx_lgmUqyQYBxvtbTrQXxdfTwWEsoP5DiKiOc4hcOjSOrGrXSc7Ufr2tO0ok2D3-eUBTMj1Hnm4rLGWYnmkICtGIu4rVB4XWwkZBW4ZrYjQAmRrVOSe8H6p6xVOjOep58Ry1dQcxGYTszXe7IA-MI2Rd3PM_EvL0hgrH80ebTewMKwGdH8hXjKTqdsC2sKo2DcHluYeHDb-4ANFEqp5VmhIUYU0dDT7bsjgflnYhoaFSifpFRE',
-      kgOptions: ['Duck 🦆', 'Dog 🐶', 'Drum 🥁', 'Fish 🐟'],
+  ];
+
+  static const List<PuzzleActivityData> _kindergartenActivities = [
+    PuzzleActivityData(
+      id: 'kg-1',
+      title: 'Initial Letter Sound Match',
+      desc: 'Match starting sound letters L, S, and G to the right picture.',
+      category: 'Phonics',
+      icon: Icons.record_voice_over,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Which letter starts the word Lion?',
+          targetLabel: '🦁 Lion',
+          answer: 'L',
+          choices: ['L', 'S', 'G'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Which letter starts the word Sun?',
+          targetLabel: '🌞 Sun',
+          answer: 'S',
+          choices: ['L', 'S', 'G'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Which letter starts the word Grapes?',
+          targetLabel: '🍇 Grapes',
+          answer: 'G',
+          choices: ['L', 'S', 'G'],
+        ),
+      ],
+    ),
+    PuzzleActivityData(
+      id: 'kg-2',
+      title: 'Word Builder (Missing Letter)',
+      desc: 'Complete 3-letter words by dragging the missing first letter.',
+      category: 'Spelling',
+      icon: Icons.spellcheck,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Complete the word: _at',
+          targetLabel: '_at',
+          answer: 'C',
+          choices: ['C', 'D', 'S'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Complete the word: _og',
+          targetLabel: '_og',
+          answer: 'D',
+          choices: ['C', 'D', 'S'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Complete the word: _un',
+          targetLabel: '_un',
+          answer: 'S',
+          choices: ['C', 'D', 'S'],
+        ),
+      ],
+    ),
+    PuzzleActivityData(
+      id: 'kg-3',
+      title: 'Uppercase to Lowercase Challenge',
+      desc: 'Match lowercase letters e, f, and g to their capital cards.',
+      category: 'Alphabet',
+      icon: Icons.text_fields,
+      rounds: [
+        PuzzleRoundData(
+          prompt: 'Match the lowercase letter to CAPITAL E!',
+          targetLabel: 'CAPITAL E',
+          answer: 'e',
+          choices: ['e', 'f', 'g'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the lowercase letter to CAPITAL F!',
+          targetLabel: 'CAPITAL F',
+          answer: 'f',
+          choices: ['e', 'f', 'g'],
+        ),
+        PuzzleRoundData(
+          prompt: 'Match the lowercase letter to CAPITAL G!',
+          targetLabel: 'CAPITAL G',
+          answer: 'g',
+          choices: ['e', 'f', 'g'],
+        ),
+      ],
     ),
   ];
 
   @override
   void initState() {
     super.initState();
-    _loadDataFromDatabase();
+    if (widget.initialStars != null) {
+      _totalStars = widget.initialStars!;
+    }
+    _loadChildAndStars();
   }
 
-  // Database Connection Hook
-  Future<void> _loadDataFromDatabase() async {
-    try {
-      // Yahan aap apna database helper call kar sakti hain:
-      // final dbStars = await DatabaseHelper.instance.getUserStars();
-      // if (dbStars != null) { setState(() { totalStars = dbStars; }); }
-      
-      // final dbActivities = await DatabaseHelper.instance.getActivitiesData();
-      // if (dbActivities != null && dbActivities.isNotEmpty) {
-      //   setState(() { activityDataset = dbActivities; });
-      // }
-    } catch (e) {
-      debugPrint("Database fetch error: $e");
-    } finally {
-      setState(() { isLoading = false; });
+  @override
+  void didUpdateWidget(covariant FunActivitiesPuzzlesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.childId != widget.childId) {
+      _savedPuzzleIdsInSession.clear();
+      _loadChildAndStars();
     }
   }
 
-  void _triggerSuccessReward(String activityName) {
-    setState(() {
-      totalStars += 3;
-    });
+  Future<void> _loadChildAndStars() async {
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      final report = await DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
+      setState(() {
+        _resolvedChildId = childId;
+        _totalStars = report.totalStars;
+      });
+    } catch (e) {
+      debugPrint('FunActivitiesPuzzles load stars error: $e');
+    }
+  }
 
-    // Database mein stars update karne ka function yahan call kar sakte hain:
-    // DatabaseHelper.instance.updateUserStars(totalStars);
+  Future<void> _savePuzzleProgressToDb(
+    PuzzleActivityData puzzle,
+    int earnedStars,
+  ) async {
+    if (earnedStars <= 0) return;
+    if (_savedPuzzleIdsInSession.contains(puzzle.id)) return;
 
-    List<String> praises = [
-      "🎉 Woohoo! Great job!",
-      "⭐ Super Star!",
-      "🥳 Amazing! +3 Stars earned!",
-      "👏 Fantastic matching!"
-    ];
-    String randomPraise = praises[Random().nextInt(praises.length)];
+    _savedPuzzleIdsInSession.add(puzzle.id);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$randomPraise ($activityName)', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 14)),
-        duration: const Duration(seconds: 2),
-        backgroundColor: const Color(0xFF006D39),
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId = _resolvedChildId ??
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      _resolvedChildId = childId;
+
+      final totalActivitiesInGrade = _activeList.length;
+
+      await DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: 'fun_puzzle_${puzzle.id}',
+        subjectKey: 'english',
+        starsEarned: earnedStars,
+        completedLessons: 1,
+        totalLessons: totalActivitiesInGrade,
+        minutesSpent: 2,
+      );
+
+      final updatedReport =
+          await DatabaseHelper.instance.getReportForChild(childId);
+
+      if (!mounted) return;
+      setState(() {
+        _totalStars = updatedReport.totalStars;
+        _starBadgePop = true;
+      });
+
+      widget.onStarsSaved?.call(_totalStars);
+
+      Future.delayed(const Duration(milliseconds: 250), () {
+        if (mounted) {
+          setState(() => _starBadgePop = false);
+        }
+      });
+    } catch (e) {
+      _savedPuzzleIdsInSession.remove(puzzle.id);
+      debugPrint('FunActivitiesPuzzles save progress error: $e');
+    }
+  }
+
+  List<PuzzleActivityData> get _activeList => _currentGrade == 'playgroup'
+      ? _playGroupActivities
+      : _kindergartenActivities;
+
+  PuzzleActivityData get _featuredActivity => _activeList.first;
+
+  Future<void> _openPuzzleModal(PuzzleActivityData puzzle) async {
+    final earned = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 450),
+          child: _PuzzleModalSheet(puzzle: puzzle),
+        ),
       ),
     );
-  }
 
-  // ================= ACTIVITY 1: DRAG & DROP LETTER TO PICTURE =================
-  void _openDragDropActivity() {
-    final currentItem = activityDataset[currentItemIndex];
-    bool isMatched = false;
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              backgroundColor: const Color(0xFFFBF9F3),
-              title: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    isPlayGroup ? '🧸 Play Group: Drag & Drop' : '🎒 Kinder: Multi-Choice Match',
-                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
-                  ),
-                  IconButton(icon: const Icon(Icons.close, size: 20), onPressed: () => Navigator.pop(context)),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    isPlayGroup
-                        ? 'Drag letter "${currentItem.letter}" to the glowing picture basket (${currentItem.word})!'
-                        : 'Select the correct picture matching letter "${currentItem.letter}" from options below:',
-                    style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 14),
-                  
-                  if (isPlayGroup) ...[
-                    DragTarget<String>(
-                      onWillAccept: (data) => data == currentItem.letter,
-                      onAccept: (data) {
-                        setDialogState(() => isMatched = true);
-                        _triggerSuccessReward('Drag & Drop');
-                      },
-                      builder: (context, candidateData, rejectedData) {
-                        return Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isMatched ? const Color(0xFF73FDA3).withOpacity(0.4) : const Color(0xFFC2E8FF).withOpacity(0.4),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFF2BB0E6), width: 2),
-                          ),
-                          child: Column(
-                            children: [
-                              Text(currentItem.emoji, style: const TextStyle(fontSize: 42)),
-                              const SizedBox(height: 4),
-                              Text(isMatched ? '✅ Correct Match!' : 'Drop Letter "${currentItem.letter}" Here ✨', 
-                                style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: isMatched ? const Color(0xFF006D39) : const Color(0xFF006689))),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    if (!isMatched)
-                      Draggable<String>(
-                        data: currentItem.letter,
-                        feedback: Material(
-                          color: Colors.transparent,
-                          child: Container(
-                            width: 50, height: 50,
-                            decoration: BoxDecoration(color: const Color(0xFFFFB958), borderRadius: BorderRadius.circular(14)),
-                            alignment: Alignment.center,
-                            child: Text(currentItem.letter, style: const TextStyle(fontFamily: 'Rubik', fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
-                          ),
-                        ),
-                        child: Container(
-                          width: 50, height: 50,
-                          decoration: BoxDecoration(color: const Color(0xFF2BB0E6), borderRadius: BorderRadius.circular(14)),
-                          alignment: Alignment.center,
-                          child: Text(currentItem.letter, style: const TextStyle(fontFamily: 'Rubik', fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
-                        ),
-                      ),
-                  ] else ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: currentItem.kgOptions.map((opt) {
-                        bool isCorrectOpt = opt.contains(currentItem.word);
-                        return ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: const Color(0xFF1B1C19),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            side: const BorderSide(color: Color(0xFF006689), width: 1.5),
-                          ),
-                          onPressed: () {
-                            if (isCorrectOpt) {
-                              _triggerSuccessReward('Kinder Match');
-                              Navigator.pop(context);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('❌ Try Again!')));
-                            }
-                          },
-                          child: Text(opt, style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold)),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                if (isPlayGroup && isMatched)
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFFB958), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), minimumSize: const Size(double.infinity, 42)),
-                    onPressed: () {
-                      setState(() {
-                        currentItemIndex = (currentItemIndex + 1) % activityDataset.length;
-                      });
-                      Navigator.pop(context);
-                    },
-                    child: const Text('Next Puzzle ➔', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
-                  ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // ================= ACTIVITY 2: CAPITAL & SMALL LETTER PAIR MATCHING =================
-  void _openLetterPairsActivity() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          backgroundColor: const Color(0xFFFBF9F3),
-          title: Text(
-            isPlayGroup ? '🧸 Play Group: Color Cued Pairs' : '🎒 Kinder: A-Z Independent Match',
-            style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isPlayGroup
-                    ? 'Match basic pairs (A-a, B-b) highlighted with matching background color cues.'
-                    : 'Connect capital letters to small counterparts across mixed A-Z alphabet layout.',
-                style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: const Color(0xFFFFDDB6), borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    Text('A ⟷ a  |  B ⟷ b', style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFB958),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                minimumSize: const Size(double.infinity, 42),
-              ),
-              onPressed: () {
-                _triggerSuccessReward('Letter Pairs');
-                Navigator.pop(context);
-              },
-              child: const Text('Complete Match ⭐', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  // ================= ACTIVITY 3: SHADOW & SILHOUETTE MATCH =================
-  void _openShadowMatchActivity() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          backgroundColor: const Color(0xFFFBF9F3),
-          title: Text(
-            isPlayGroup ? '🧸 Play Group: Simple Shapes (2 Shadows)' : '🎒 Kinder: Complex Silhouettes (4-5 Shapes)',
-            style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF006D39)),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isPlayGroup
-                    ? 'Match familiar objects (Cat 🐱, Duck 🦆) to their simple shadows without confusion.'
-                    : 'Observe fine details (ears, fins, shapes) to match complex silhouettes accurately.',
-                style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: const Color(0xFF73FDA3).withOpacity(0.4), borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    Text('🐱 ⟷ 🐈 (Shadow Match)', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF73FDA3),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                minimumSize: const Size(double.infinity, 42),
-              ),
-              onPressed: () {
-                _triggerSuccessReward('Shadow Match');
-                Navigator.pop(context);
-              },
-              child: const Text('Success! ⭐', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
-            ),
-          ],
-        );
-      },
-    );
+    if (earned != null && earned > 0 && mounted) {
+      await _savePuzzleProgressToDb(puzzle, earned);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (isLoading) {
-      return const Scaffold(
-        backgroundColor: Color(0xFFFBF9F3),
-        body: Center(child: CircularProgressIndicator(color: Color(0xFFFFB958))),
-      );
-    }
-
-    final currentItem = activityDataset[currentItemIndex % activityDataset.length];
+    final isPlayGroup = _currentGrade == 'playgroup';
+    final featured = _featuredActivity;
+    final activities = _activeList;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(70),
-        child: AppBar(
-          backgroundColor: const Color(0xFFFBF9F3),
-          elevation: 0,
-          flexibleSpace: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          InkWell(
-                            onTap: () => Navigator.maybePop(context),
-                            child: Container(
-                              width: 38, height: 38,
-                              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(19), boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))]),
-                              child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 18),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text('Fun Activities & Puzzles 🧩', style: TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: const Color(0xFFFFB958), borderRadius: BorderRadius.circular(16)),
-                        child: Row(
-                          children: [
-                            const Text('⭐', style: TextStyle(fontSize: 12)),
-                            const SizedBox(width: 4),
-                            Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2A1800))),
-                          ],
+      backgroundColor: _bgSurface,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 450),
+          child: Scaffold(
+            backgroundColor: _bgSurface,
+            appBar: AppBar(
+              backgroundColor: _bgSurface,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leadingWidth: 64,
+              leading: Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => Navigator.maybePop(context),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      color: _cardWhite,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x12006689),
+                          blurRadius: 12,
+                          offset: Offset(0, 4),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    child: const Icon(Icons.arrow_back, color: _primary, size: 21),
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              titleSpacing: 4,
+              title: const Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Reassurance Banner
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-                    decoration: BoxDecoration(color: const Color(0xFFEAE8E2), borderRadius: BorderRadius.circular(14)),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Text('🌟', style: TextStyle(fontSize: 12)),
-                        SizedBox(width: 6),
-                        Text('Stress-Free Play Zone • Unlimited Tries & Smiles!', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
-                      ],
+                  Icon(Icons.extension, color: _primaryContainer, size: 20),
+                  SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Fun & Puzzles',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: _onSurface,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-
-                  // Age Mode Switcher
+                ],
+              ),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: AnimatedScale(
+                    scale: _starBadgePop ? 1.12 : 1.0,
+                    duration: const Duration(milliseconds: 220),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: _secondaryFixed,
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x12006689),
+                            blurRadius: 12,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.star,
+                              color: _secondaryContainer, size: 18),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$_totalStars',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: _onSecondaryFixed,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                children: [
+                  // Grade Switcher Tabs
                   Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(color: const Color(0xFFF0EEE8), borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: _surfaceLow,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                     child: Row(
                       children: [
                         Expanded(
                           child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = true),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                            onTap: () =>
+                                setState(() => _currentGrade = 'playgroup'),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              constraints: const BoxConstraints(minHeight: 46),
+                              alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: isPlayGroup ? Colors.white : Colors.transparent,
-                                borderRadius: BorderRadius.circular(18),
-                                boxShadow: isPlayGroup ? const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))] : null,
+                                color: isPlayGroup
+                                    ? _primaryContainer
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: const [
-                                  Text('🧸', style: TextStyle(fontSize: 12)),
-                                  SizedBox(width: 4),
-                                  Text('Play Group (3-4)', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold)),
-                                ],
+                              child: Text(
+                                'Play Group (3-4)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: isPlayGroup
+                                      ? Colors.white
+                                      : _onSurfaceVariant,
+                                ),
                               ),
                             ),
                           ),
                         ),
                         Expanded(
                           child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = false),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                            onTap: () =>
+                                setState(() => _currentGrade = 'kindergarten'),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              constraints: const BoxConstraints(minHeight: 46),
+                              alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: !isPlayGroup ? Colors.white : Colors.transparent,
-                                borderRadius: BorderRadius.circular(18),
-                                boxShadow: !isPlayGroup ? const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))] : null,
+                                color: !isPlayGroup
+                                    ? _primaryContainer
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(999),
                               ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: const [
-                                  Text('🎒', style: TextStyle(fontSize: 12)),
-                                  SizedBox(width: 4),
-                                  Text('Kindergarten (4-5)', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold)),
-                                ],
+                              child: Text(
+                                'Kindergarten (4-5)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: !isPlayGroup
+                                      ? Colors.white
+                                      : _onSurfaceVariant,
+                                ),
                               ),
                             ),
                           ),
@@ -510,15 +529,21 @@ class _FunActivitiesScreenState extends State<FunActivitiesScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
 
-                  // Featured Spotlight Card
+                  // Featured Puzzle Banner (Preview Only - No Button Inside)
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFC2E8FF).withOpacity(0.4),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFC2E8FF), width: 1.5),
+                      color: _primaryFixed,
+                      borderRadius: BorderRadius.circular(28),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x12006689),
+                          blurRadius: 20,
+                          offset: Offset(0, 8),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,82 +552,279 @@ class _FunActivitiesScreenState extends State<FunActivitiesScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(color: const Color(0xFFFFDDB6), borderRadius: BorderRadius.circular(12)),
-                              child: Text("TODAY'S FEATURED: '${currentItem.letter}'", style: const TextStyle(fontFamily: 'Rubik', fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _cardWhite,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                "TODAY'S FEATURED",
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: _primary,
+                                ),
+                              ),
                             ),
-                            const Icon(Icons.volume_up, color: Color(0xFF006689), size: 18),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _secondaryFixed,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '+10',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: _onSecondaryFixed,
+                                    ),
+                                  ),
+                                  SizedBox(width: 4),
+                                  Icon(Icons.star,
+                                      color: _secondaryContainer, size: 15),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-                        Text("Match Letter '${currentItem.letter}' to ${currentItem.word}! ${currentItem.emoji}", style: const TextStyle(fontFamily: 'Rubik', fontSize: 17, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19))),
-                        const SizedBox(height: 3),
-                        Text('Drag the wooden alphabet block into the sweet ${currentItem.word.toLowerCase()} basket!', style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, color: Color(0xFF3E484F))),
-                        const SizedBox(height: 10),
-                        Container(
-                          height: 110,
-                          width: double.infinity,
-                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.network(
-                              currentItem.imageUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Center(child: Text(currentItem.emoji, style: const TextStyle(fontSize: 40))),
-                            ),
+                        const SizedBox(height: 12),
+                        Text(
+                          featured.title,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: _onPrimaryFixed,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        SizedBox(
+                        const SizedBox(height: 6),
+                        Text(
+                          featured.desc,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: _onPrimaryFixedVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
                           width: double.infinity,
-                          height: 44,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFB958),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                            ),
-                            onPressed: _openDragDropActivity,
-                            child: const Text('Play Featured Puzzle Now ➔', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _cardWhite,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 58,
+                                height: 58,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _secondaryContainer,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  isPlayGroup ? 'A' : 'L',
+                                  style: const TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    color: _onSecondaryFixed,
+                                  ),
+                                ),
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Icon(
+                                  Icons.arrow_forward,
+                                  color: _primaryContainer,
+                                ),
+                              ),
+                              Container(
+                                width: 72,
+                                height: 58,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _surfaceLow,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: _outlineVariant,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  isPlayGroup ? '🍎' : '🦁',
+                                  style: const TextStyle(fontSize: 28),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
 
-                  // Choose Your Puzzle Fun Section
-                  const Text('Choose Your Puzzle Fun 🎈', style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19))),
-                  const Text('Tap any colorful game to jump right in!', style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, color: Color(0xFF6E7980))),
-                  const SizedBox(height: 10),
-
-                  // Card 1: Drag & Drop Letter to Picture
-                  _buildPuzzleCard(
-                    title: 'Drag Letter to Picture',
-                    subtitle: isPlayGroup ? 'PG: Single letter matching with guide lines' : 'KG: Multiple picture options selection',
-                    icon: Icons.extension,
-                    color: const Color(0xFFC2E8FF),
-                    onTap: _openDragDropActivity,
+                  // Section Header
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isPlayGroup
+                            ? 'Play Group Activities'
+                            : 'Kindergarten Activities',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: _primary,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _surfaceContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${activities.length} Puzzles',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
 
-                  // Card 2: Big & Little Letter Pairs
-                  _buildPuzzleCard(
-                    title: 'Big & Little Letter Pairs',
-                    subtitle: isPlayGroup ? 'PG: Color-cued basic pairs (A-a)' : 'KG: Independent mixed A-Z matching',
-                    icon: Icons.sort_by_alpha,
-                    color: const Color(0xFFFFDDB6),
-                    onTap: _openLetterPairsActivity,
+                  // Activity Cards
+                  ...activities.map(
+                    (act) => Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: _cardWhite,
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x12006689),
+                            blurRadius: 20,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: _primaryFixed,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Icon(act.icon, color: _primary),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: _secondaryFixed,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        act.category,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: _onSecondaryFixed,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      act.title,
+                                      style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        color: _primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            act.desc,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: _onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _secondaryContainer,
+                                foregroundColor: _onSecondaryFixed,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              onPressed: () => _openPuzzleModal(act),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Start Activity',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Icon(Icons.arrow_forward, size: 18),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 10),
 
-                  // Card 3: Shadow & Silhouette Match
-                  _buildPuzzleCard(
-                    title: 'Shadow & Silhouette Match',
-                    subtitle: isPlayGroup ? 'PG: Simple familiar shapes (Cat/Duck)' : 'KG: Complex silhouettes and fine details',
-                    icon: Icons.pets,
-                    color: const Color(0xFF73FDA3),
-                    onTap: _openShadowMatchActivity,
+                  const SizedBox(height: 6),
+                  const Center(
+                    child: Text(
+                      '♡ 100% Safe • Ad-Free Kids Zone • WonderKids v2.4',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: _onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -612,52 +834,450 @@ class _FunActivitiesScreenState extends State<FunActivitiesScreen> {
       ),
     );
   }
+}
 
-  Widget _buildPuzzleCard({required String title, required String subtitle, required IconData icon, required Color color, required VoidCallback onTap}) {
+class _PuzzleModalSheet extends StatefulWidget {
+  final PuzzleActivityData puzzle;
+
+  const _PuzzleModalSheet({required this.puzzle});
+
+  @override
+  State<_PuzzleModalSheet> createState() => _PuzzleModalSheetState();
+}
+
+class _PuzzleModalSheetState extends State<_PuzzleModalSheet> {
+  int _roundIndex = 0;
+  String? _selectedChoice;
+  bool _roundCompleted = false;
+  bool _isFinished = false;
+  String? _feedbackMessage;
+  bool _isPositiveFeedback = true;
+  bool _wiggleTarget = false;
+  Timer? _autoAdvanceTimer;
+
+  PuzzleRoundData get _currentRound => widget.puzzle.rounds[_roundIndex];
+
+  @override
+  void dispose() {
+    _autoAdvanceTimer?.cancel();
+    super.dispose();
+  }
+
+  void _evaluateChoice(String choice) {
+    if (_roundCompleted || _isFinished) return;
+
+    if (choice == _currentRound.answer) {
+      _autoAdvanceTimer?.cancel();
+      setState(() {
+        _roundCompleted = true;
+        _selectedChoice = choice;
+        _isPositiveFeedback = true;
+        _feedbackMessage = 'Great job! +10 ⭐';
+      });
+
+      _autoAdvanceTimer = Timer(const Duration(milliseconds: 1200), () {
+        if (!mounted) return;
+        if (_roundIndex < widget.puzzle.rounds.length - 1) {
+          setState(() {
+            _roundIndex++;
+            _selectedChoice = null;
+            _roundCompleted = false;
+            _feedbackMessage = null;
+          });
+        } else {
+          setState(() {
+            _isFinished = true;
+            _feedbackMessage = null;
+          });
+        }
+      });
+    } else {
+      setState(() {
+        _isPositiveFeedback = false;
+        _feedbackMessage = 'Oops! Try another one!';
+        _wiggleTarget = true;
+      });
+      Future.delayed(const Duration(milliseconds: 320), () {
+        if (mounted) {
+          setState(() => _wiggleTarget = false);
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: const [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 3), blurRadius: 0)],
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.88,
       ),
-      child: Column(
-        children: [
-          Row(
-            children: [
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+      decoration: const BoxDecoration(
+        color: _FunActivitiesPuzzlesScreenState._bgSurface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Modal Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: _FunActivitiesPuzzlesScreenState._primaryFixed,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'Round ${_roundIndex + 1}/${widget.puzzle.rounds.length}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _FunActivitiesPuzzlesScreenState
+                                ._onPrimaryFixed,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.puzzle.title,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: _FunActivitiesPuzzlesScreenState._primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => Navigator.pop(context, _isFinished ? 10 : 0),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                      color: _FunActivitiesPuzzlesScreenState._cardWhite,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.close,
+                      color: _FunActivitiesPuzzlesScreenState._onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            if (!_isFinished) ...[
               Container(
-                width: 38, height: 38,
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
-                alignment: Alignment.center,
-                child: Icon(icon, color: const Color(0xFF006689), size: 20),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _FunActivitiesPuzzlesScreenState._cardWhite,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  _currentRound.prompt,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: _FunActivitiesPuzzlesScreenState._onSurfaceVariant,
+                  ),
+                ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
+              const SizedBox(height: 18),
+
+              // Drop Target Box
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                transform: Matrix4.translationValues(
+                  _wiggleTarget ? 6 : 0,
+                  0,
+                  0,
+                ),
+                child: DragTarget<String>(
+                  onAcceptWithDetails: (details) =>
+                      _evaluateChoice(details.data),
+                  builder: (context, candidateData, _) {
+                    final hovering = candidateData.isNotEmpty;
+                    return GestureDetector(
+                      onTap: () {
+                        if (_selectedChoice != null) {
+                          _evaluateChoice(_selectedChoice!);
+                        }
+                      },
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 112),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _roundCompleted
+                              ? _FunActivitiesPuzzlesScreenState._tertiaryFixed
+                              : hovering
+                                  ? _FunActivitiesPuzzlesScreenState
+                                      ._primaryFixed
+                                  : _FunActivitiesPuzzlesScreenState._cardWhite,
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(
+                            color: _roundCompleted
+                                ? _FunActivitiesPuzzlesScreenState._tertiary
+                                : _FunActivitiesPuzzlesScreenState
+                                    ._primaryContainer,
+                            width: 2,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _currentRound.targetLabel,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: _FunActivitiesPuzzlesScreenState._primary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _roundCompleted
+                                  ? 'Matched: $_selectedChoice ✓'
+                                  : 'Drag or tap here to match!',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _FunActivitiesPuzzlesScreenState
+                                    ._onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Draggable & Tappable Choices
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: _FunActivitiesPuzzlesScreenState._surfaceLow,
+                  borderRadius: BorderRadius.circular(28),
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                    Text(subtitle, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, color: Color(0xFF6E7980))),
+                    const Text(
+                      'DRAG OR TAP TO MATCH',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color:
+                            _FunActivitiesPuzzlesScreenState._onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: _currentRound.choices.map((choice) {
+                        final isSelected = _selectedChoice == choice;
+                        return Draggable<String>(
+                          data: choice,
+                          onDragStarted: () {
+                            setState(() => _selectedChoice = choice);
+                          },
+                          feedback: Material(
+                            color: Colors.transparent,
+                            child: _ChoiceTile(
+                              label: choice,
+                              highlighted: true,
+                            ),
+                          ),
+                          childWhenDragging: Opacity(
+                            opacity: 0.35,
+                            child: _ChoiceTile(
+                              label: choice,
+                              highlighted: isSelected,
+                            ),
+                          ),
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() => _selectedChoice = choice);
+                            },
+                            child: _ChoiceTile(
+                              label: choice,
+                              highlighted: isSelected,
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+
+              if (_feedbackMessage != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: _isPositiveFeedback
+                        ? _FunActivitiesPuzzlesScreenState._tertiaryFixed
+                        : _FunActivitiesPuzzlesScreenState._errorContainer,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    _feedbackMessage!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: _isPositiveFeedback
+                          ? _FunActivitiesPuzzlesScreenState._onTertiaryFixed
+                          : _FunActivitiesPuzzlesScreenState._onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ] else ...[
+              // Final Summary View
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 80,
+                      height: 80,
+                      decoration: const BoxDecoration(
+                        color: _FunActivitiesPuzzlesScreenState._secondaryFixed,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.star,
+                        size: 46,
+                        color:
+                            _FunActivitiesPuzzlesScreenState._secondaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Awesome Job!',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: _FunActivitiesPuzzlesScreenState._primary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    RichText(
+                      textAlign: TextAlign.center,
+                      text: const TextSpan(
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: _FunActivitiesPuzzlesScreenState._onSurface,
+                        ),
+                        children: [
+                          TextSpan(text: 'You earned '),
+                          TextSpan(
+                            text: '+10 ⭐',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color:
+                                  _FunActivitiesPuzzlesScreenState._secondary,
+                            ),
+                          ),
+                          TextSpan(text: ' and saved your stars!'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              _FunActivitiesPuzzlesScreenState._primaryContainer,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, 10),
+                        child: const Text(
+                          'Back to Activities',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            height: 38,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: color,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-              onPressed: onTap,
-              child: const Text('Start Activity ➔', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChoiceTile extends StatelessWidget {
+  final String label;
+  final bool highlighted;
+
+  const _ChoiceTile({
+    required this.label,
+    required this.highlighted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 68, minHeight: 68),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? _FunActivitiesPuzzlesScreenState._secondaryContainer
+            : _FunActivitiesPuzzlesScreenState._cardWhite,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: highlighted
+              ? _FunActivitiesPuzzlesScreenState._secondary
+              : _FunActivitiesPuzzlesScreenState._surfaceVariant,
+          width: 2,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12006689),
+            blurRadius: 10,
+            offset: Offset(0, 4),
           ),
         ],
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          color: highlighted
+              ? _FunActivitiesPuzzlesScreenState._onSecondaryFixed
+              : _FunActivitiesPuzzlesScreenState._primary,
+        ),
       ),
     );
   }

@@ -1,8 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart';
 
 void main() {
   runApp(const FindNumbersQuizApp());
@@ -25,57 +24,28 @@ class FindNumbersQuizApp extends StatelessWidget {
   }
 }
 
-class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();
-  static Database? _database;
-
-  DatabaseHelper._init();
-
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB('wonderkids_math.db');
-    return _database!;
+String _resolveCountingModeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase();
+  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+    return 'KG';
+  }
+  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+    return 'PG';
   }
 
-  Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, filePath);
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _createDB,
-    );
+  final String ageStr = (childAge ?? '').toString();
+  final int? parsedAge = int.tryParse(ageStr.trim());
+  if (parsedAge != null) {
+    return parsedAge >= 4 ? 'KG' : 'PG';
   }
-
-  Future _createDB(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE user_progress (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        module_name TEXT,
-        stars_earned INTEGER,
-        completed_rounds INTEGER
-      )
-    ''');
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return 'KG';
   }
+  return 'PG';
+}
 
-  Future<int> saveProgress(String module, int stars, int rounds) async {
-    final db = await instance.database;
-    return await db.insert('user_progress', {
-      'module_name': module,
-      'stars_earned': stars,
-      'completed_rounds': rounds,
-    });
-  }
-
-  Future<int> getTotalStars() async {
-    final db = await instance.database;
-    final result = await db.rawQuery('SELECT SUM(stars_earned) as total FROM user_progress');
-    if (result.isNotEmpty && result.first['total'] != null) {
-      return int.parse(result.first['total'].toString());
-    }
-    return 141; 
-  }
+Future<int> _resolveCountingChildId(int? providedChildId) async {
+  return DatabaseHelper.instance.resolveTargetChildId(providedChildId);
 }
 
 class QuestionPG {
@@ -111,7 +81,16 @@ class QuestionKG {
 }
 
 class FindNumbersQuizScreen extends StatefulWidget {
-  const FindNumbersQuizScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const FindNumbersQuizScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<FindNumbersQuizScreen> createState() => _FindNumbersQuizScreenState();
@@ -119,12 +98,12 @@ class FindNumbersQuizScreen extends StatefulWidget {
 
 class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     with TickerProviderStateMixin {
-  String currentMode = 'PG'; 
+  late String currentMode;
   bool isUrdu = false;
   int currentQuestionIndex = 0;
-  int round = 1; // Round 1 se start hoga
+  int round = 1;
   int maxRounds = 5;
-  int starCount = 141; 
+  int starCount = 0;
   bool isProcessing = false;
   bool hintUsed = false;
   int? disabledOptionIndex;
@@ -158,7 +137,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     QuestionKG(sequence: ['17', '18', '19', '?'], missingIndex: 3, answer: 20, answerUrdu: '۲۰', options: [16, 21, 20, 15], optionsUrdu: ['۱۶', '۲۱', '۲۰', '۱۵']),
   ];
 
-  final List<Map<String, dynamic>> cardBadgeAccents = [
+  final List cardBadgeAccents = [
     {'bg': const Color(0xFFC2E8FF), 'text': const Color(0xFF001E2C), 'badge': '1'},
     {'bg': const Color(0xFFFFDDB6), 'text': const Color(0xFF2A1800), 'badge': '2'},
     {'bg': const Color(0xFF73FDA3), 'text': const Color(0xFF00210D), 'badge': '3'},
@@ -175,6 +154,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
   @override
   void initState() {
     super.initState();
+    currentMode = _resolveCountingModeFromAge(widget.childAge, widget.childClass);
     _loadInitialStars();
     _initTts();
 
@@ -201,10 +181,17 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
   }
 
   Future<void> _loadInitialStars() async {
-    int savedStars = await DatabaseHelper.instance.getTotalStars();
-    setState(() {
-      starCount = savedStars;
-    });
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId = await _resolveCountingChildId(widget.childId);
+      final report = await DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
+      setState(() {
+        starCount = report.totalStars;
+      });
+    } catch (e) {
+      debugPrint("Counting stars load error: $e");
+    }
   }
 
   @override
@@ -281,7 +268,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     }
   }
 
-  void _handleAnswerSelection(bool isCorrect, int optionIdx, dynamic displayValue) async {
+  Future<void> _handleAnswerSelection(bool isCorrect, int optionIdx, dynamic displayValue) async {
     if (isProcessing) return;
 
     if (isCorrect) {
@@ -293,7 +280,24 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
         }
       });
 
-      await DatabaseHelper.instance.saveProgress('Find Numbers $currentMode', 1, round);
+      try {
+        await DatabaseHelper.instance.database;
+        final int childId = await _resolveCountingChildId(widget.childId);
+        final String ageSuffix = currentMode == 'KG' ? 'kg' : 'pg';
+        await DatabaseHelper.instance.saveChildProgress(
+          childId: childId,
+          moduleName: 'counting_quiz_${ageSuffix}_r$round',
+          subjectKey: 'counting',
+          starsEarned: 1,
+          completedLessons: 1,
+          totalLessons: maxRounds,
+          minutesSpent: 1,
+        );
+      } catch (e) {
+        debugPrint("Counting progress save error: $e");
+      }
+
+      if (!mounted) return;
       _triggerSparkleBurst();
 
       String praise = isUrdu ? 'شاباش! بہت خوب!' : 'Awesome job! +1 Star!';

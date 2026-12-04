@@ -3,6 +3,7 @@ import 'learn_alphabets_detail_screen.dart';
 import 'word_association_screen.dart';
 import 'pronunciation_and_rhymes_screen.dart';
 import 'fun_puzzles_screen.dart';
+import 'writing_and_tracing_screen.dart';
 
 class EnglishLearningDashboard extends StatelessWidget {
   const EnglishLearningDashboard({Key? key}) : super(key: key);
@@ -230,7 +231,7 @@ class EnglishLearningDashboard extends StatelessWidget {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (context) => const FunActivitiesScreen(),
+                              builder: (context) => const FunActivitiesPuzzlesScreen(),
                             ),
                           );
                         },
@@ -239,17 +240,26 @@ class EnglishLearningDashboard extends StatelessWidget {
 
                       // Card 5: Writing & Tracing Pad
                       _buildSubModuleCard(
-                        bgColor: const Color(0xFFEAE8E2),
-                        shadowColor: const Color(0xFFDBDAD4),
-                        badgeText: 'Practice Pad ✍️',
-                        badgeColor: Colors.white,
-                        badgeTextColor: const Color(0xFF845400),
-                        title: 'Writing & Tracing Pad',
-                        subtitle: 'A-Z Finger & Stylus Magic Tracing',
-                        imagePath: 'assets/images/tracing_pad.png',
-                        audioButtonColor: const Color(0xFF845400),
-                        onTap: () {},
-                      ),
+  bgColor: const Color(0xFFEAE8E2),
+  shadowColor: const Color(0xFFDBDAD4),
+  badgeText: 'Practice Pad ✍️',
+  badgeColor: Colors.white,
+  badgeTextColor: const Color(0xFF845400),
+  title: 'Writing & Tracing Pad',
+  subtitle: 'A-Z Finger & Stylus Magic Tracing',
+  imagePath: 'assets/images/tracing_pad.png',
+  audioButtonColor: const Color(0xFF845400),
+  onTap: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => WritingTracingPadScreen(
+          childId:null,
+        ),
+      ),
+    );
+  },
+),
                     ],
                   ),
                 ],
