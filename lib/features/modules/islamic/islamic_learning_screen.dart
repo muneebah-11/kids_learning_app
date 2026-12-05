@@ -869,7 +869,7 @@ class _IslamicLearningScreenState extends State<IslamicLearningScreen> with Sing
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => ShortSurahsApp(),
+          builder: (context) => ShortSurahsScreen(),
         ),
       );
       } else if (lesson.id == 4) {
