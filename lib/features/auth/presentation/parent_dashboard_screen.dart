@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
+import 'package:kids_learning_app/main.dart';
 import 'signup_screen.dart';
 import 'kids_home_screen.dart';
 import 'child_report_view.dart';
+import 'settings_screen.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final String parentEmail;
@@ -29,7 +31,39 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
   void initState() {
     super.initState();
     _childrenList = List.from(widget.children);
+    _syncLanguageFromGlobal();
+    AppSettingsController.settingsNotifier.addListener(_syncLanguageFromGlobal);
     _syncActiveChildFromSelection();
+  }
+
+  @override
+  void dispose() {
+    AppSettingsController.settingsNotifier.removeListener(_syncLanguageFromGlobal);
+    super.dispose();
+  }
+
+  void _syncLanguageFromGlobal() {
+    final rawLang =
+        (AppSettingsController.settingsNotifier.value['default_language'] ?? 'EN')
+            .toString()
+            .toUpperCase();
+    final nextLang = rawLang == 'UR' ? 'ur' : 'en';
+    if (mounted && _selectedLang != nextLang) {
+      setState(() {
+        _selectedLang = nextLang;
+      });
+    }
+  }
+
+  Future<void> _setAppLanguage(String langCode) async {
+    final normalized = langCode.toLowerCase() == 'ur' ? 'ur' : 'en';
+    setState(() {
+      _selectedLang = normalized;
+    });
+    await AppSettingsController.updateSetting(
+      'default_language',
+      normalized == 'ur' ? 'UR' : 'EN',
+    );
   }
 
   Future<void> _syncActiveChildFromSelection() async {
@@ -57,6 +91,28 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
       }
     });
     await _syncActiveChildFromSelection();
+  }
+
+  void _applyUpdatedChildProfile(ChildProfileConfig updated) {
+    setState(() {
+      for (int i = 0; i < _childrenList.length; i++) {
+        final rawItem = _childrenList[i];
+        if (rawItem is! Map) continue;
+        final item = Map<String, dynamic>.from(rawItem);
+        final itemId = (item['id'] ?? item['child_id'] ?? '').toString();
+        final itemName =
+            (item['name'] ?? item['child_name'] ?? '').toString().toLowerCase();
+
+        if (itemId == updated.id || itemName == updated.name.toLowerCase()) {
+          item['name'] = updated.name;
+          item['child_name'] = updated.name;
+          item['age'] = updated.age;
+          item['grade'] = updated.grade;
+          item['class_program'] = updated.grade;
+          _childrenList[i] = item;
+        }
+      }
+    });
   }
 
   Future<void> _confirmDeleteChild(int childId, String childName) async {
@@ -187,7 +243,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     child: Row(
                       children: [
                         GestureDetector(
-                          onTap: () => setState(() => _selectedLang = 'en'),
+                          onTap: () => _setAppLanguage('en'),
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
@@ -206,7 +262,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                         ),
                         const SizedBox(width: 2),
                         GestureDetector(
-                          onTap: () => setState(() => _selectedLang = 'ur'),
+                          onTap: () => _setAppLanguage('ur'),
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
@@ -258,9 +314,34 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                         activeChildId: activeChildId,
                       ),
             bottomNavigationBar: BottomNavigationBar(
-              currentIndex: _currentIndex > 2 ? 0 : _currentIndex,
+              currentIndex: _currentIndex > 3 ? 0 : _currentIndex,
               onTap: (index) async {
-                if (index > 2) return;
+                if (index == 3) {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ParentSettingsScreen(
+                        currentUserEmail: widget.parentEmail,
+                        onProfileSaved: (updated) => _applyUpdatedChildProfile(updated),
+                        initialState: ParentSettingsState(
+                          activeProfile: ChildProfileConfig(
+                            id: (activeChildId ?? 0).toString(),
+                            name: activeName,
+                            age: int.tryParse(activeAge) ?? 4,
+                            grade: activeClass.contains('Kindergarten')
+                                ? 'Kindergarten 4-5 Years'
+                                : 'Play Group 3-4 Years',
+                          ),
+                          defaultLanguage: isUrdu ? 'UR' : 'EN',
+                        ),
+                      ),
+                    ),
+                  );
+                  if (!mounted) return;
+                  _syncLanguageFromGlobal();
+                  await _refreshChildrenList();
+                  return;
+                }
                 await _syncActiveChildFromSelection();
                 if (!mounted) return;
                 setState(() {
@@ -285,6 +366,10 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                 BottomNavigationBarItem(
                   icon: const Icon(Icons.insights),
                   label: isUrdu ? 'رپورٹس' : 'Reports',
+                ),
+                BottomNavigationBarItem(
+                  icon: const Icon(Icons.settings_outlined),
+                  label: isUrdu ? 'سیٹنگز' : 'Settings',
                 ),
               ],
             ),

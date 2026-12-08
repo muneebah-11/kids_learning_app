@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/database/database_helper.dart';
+import '../../../../main.dart';
 import 'login_screen.dart';
 import 'parent_dashboard_screen.dart'; // Import Parent Dashboard
 
@@ -15,7 +16,7 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
   String _selectedLang = 'en';
   bool _isMascotScaled = false;
   bool _isLoginPressed = false;
-bool _obscureConfirmPassword = true;
+  bool _obscureConfirmPassword = true;
 
   String _selectedAge = '4';
   String _selectedClass = 'Kindergarten (KG)';
@@ -24,6 +25,30 @@ bool _obscureConfirmPassword = true;
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController confirmPasswordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _syncLanguageFromAppSettings();
+  }
+
+  Future<void> _syncLanguageFromAppSettings() async {
+    await AppSettingsController.loadFromDatabase();
+    final lang = AppSettingsController.defaultLanguage.trim().toLowerCase();
+    if (mounted) {
+      setState(() {
+        _selectedLang = lang == 'ur' ? 'ur' : 'en';
+      });
+    }
+  }
+
+  Future<void> _onLanguageChanged(String langCode) async {
+    setState(() => _selectedLang = langCode);
+    await AppSettingsController.updateSetting(
+      'default_language',
+      langCode.toUpperCase(),
+    );
+  }
 
   void _jiggleMascot() {
     setState(() {
@@ -41,6 +66,7 @@ bool _obscureConfirmPassword = true;
   void _clearFields() {
     _emailController.clear();
     _passwordController.clear();
+    confirmPasswordController.clear();
     _nameController.clear();
     setState(() {
       _selectedAge = '4';
@@ -49,20 +75,20 @@ bool _obscureConfirmPassword = true;
   }
 
   Future<void> _handleSignup() async {
-    
-  if (_passwordController.text != confirmPasswordController.text) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('❌ Error: Passwords do not match! Please check.'),
-        backgroundColor: Colors.red,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-    setState(() {
-      _isLoginPressed = false;
-    });
-    return; // اگر پاسورڈ میچ نہیں ہوں گے تو یہیں رک جائے گا اور اکاؤنٹ نہیں بنے گا!
-  }
+    if (_passwordController.text != confirmPasswordController.text) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('❌ Error: Passwords do not match! Please check.'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      setState(() {
+        _isLoginPressed = false;
+      });
+      return; // اگر پاسورڈ میچ نہیں ہوں گے تو یہیں رک جائے گا اور اکاؤنٹ نہیں بنے گا!
+    }
+
     bool isUrdu = _selectedLang == 'ur';
     setState(() {
       _isLoginPressed = true;
@@ -76,7 +102,9 @@ bool _obscureConfirmPassword = true;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isUrdu ? 'برائے مہربانی تمام خانے پُر کریں!' : 'Please fill all the fields!',
+            isUrdu
+                ? 'برائے مہربانی تمام خانے پُر کریں!'
+                : 'Please fill all the fields!',
           ),
         ),
       );
@@ -98,7 +126,7 @@ bool _obscureConfirmPassword = true;
       );
 
       // Bache ki profile fetch karein dashboard ke liye
-      List<Map<String, dynamic>> childrenProfiles =
+      List childrenProfiles =
           await DatabaseHelper.instance.getChildrenForParent(email);
 
       if (mounted) {
@@ -149,6 +177,7 @@ bool _obscureConfirmPassword = true;
     _emailController.dispose();
     _passwordController.dispose();
     _nameController.dispose();
+    confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -185,12 +214,12 @@ bool _obscureConfirmPassword = true;
                 ),
               ),
             ),
-
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 430),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                   child: Column(
                     children: [
                       // Top Navigation Bar
@@ -211,8 +240,14 @@ bool _obscureConfirmPassword = true;
                             ),
                             child: IconButton(
                               onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.arrow_back, color: Color(0xFF006689)),
-                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                              icon: const Icon(
+                                Icons.arrow_back,
+                                color: Color(0xFF006689),
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
                               padding: EdgeInsets.zero,
                             ),
                           ),
@@ -227,16 +262,28 @@ bool _obscureConfirmPassword = true;
                             child: Row(
                               children: [
                                 GestureDetector(
-                                  onTap: () => setState(() => _selectedLang = 'en'),
+                                  onTap: () => _onLanguageChanged('en'),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: _selectedLang == 'en' ? Colors.white : Colors.transparent,
+                                      color: _selectedLang == 'en'
+                                          ? Colors.white
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: const Row(
                                       children: [
-                                        Text('EN', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
+                                        Text(
+                                          'EN',
+                                          style: TextStyle(
+                                            fontFamily: 'Rubik',
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                         SizedBox(width: 4),
                                         Text('🇬🇧', style: TextStyle(fontSize: 12)),
                                       ],
@@ -244,11 +291,16 @@ bool _obscureConfirmPassword = true;
                                   ),
                                 ),
                                 GestureDetector(
-                                  onTap: () => setState(() => _selectedLang = 'ur'),
+                                  onTap: () => _onLanguageChanged('ur'),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: _selectedLang == 'ur' ? Colors.white : Colors.transparent,
+                                      color: _selectedLang == 'ur'
+                                          ? Colors.white
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
@@ -257,7 +309,9 @@ bool _obscureConfirmPassword = true;
                                         fontFamily: 'Rubik',
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
-                                        color: _selectedLang == 'ur' ? const Color(0xFF1E293B) : const Color(0xFF64748B),
+                                        color: _selectedLang == 'ur'
+                                            ? const Color(0xFF1E293B)
+                                            : const Color(0xFF64748B),
                                       ),
                                     ),
                                   ),
@@ -286,7 +340,11 @@ bool _obscureConfirmPassword = true;
                                     decoration: const BoxDecoration(
                                       shape: BoxShape.circle,
                                       gradient: LinearGradient(
-                                        colors: [Color(0xFFFFAF1A), Color(0xFFFFD447), Color(0xFF2BB0E6)],
+                                        colors: [
+                                          Color(0xFFFFAF1A),
+                                          Color(0xFFFFD447),
+                                          Color(0xFF2BB0E6),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -299,7 +357,8 @@ bool _obscureConfirmPassword = true;
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
-                                          color: const Color(0xFF2BB0E6).withOpacity(0.25),
+                                          color: const Color(0xFF2BB0E6)
+                                              .withOpacity(0.25),
                                           blurRadius: 20,
                                           offset: const Offset(0, 12),
                                         ),
@@ -312,8 +371,16 @@ bool _obscureConfirmPassword = true;
                                       ),
                                     ),
                                   ),
-                                  const Positioned(top: 0, right: 0, child: Text('✨', style: TextStyle(fontSize: 16))),
-                                  const Positioned(bottom: 0, left: 0, child: Text('🌟', style: TextStyle(fontSize: 16))),
+                                  const Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: Text('✨', style: TextStyle(fontSize: 16)),
+                                  ),
+                                  const Positioned(
+                                    bottom: 0,
+                                    left: 0,
+                                    child: Text('🌟', style: TextStyle(fontSize: 16)),
+                                  ),
                                 ],
                               ),
                             ),
@@ -337,7 +404,9 @@ bool _obscureConfirmPassword = true;
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            isUrdu ? 'اس مہم میں شامل ہوں اور اپنے بچے کی نمو دیکھیں!' : 'Join the adventure and watch your little one grow!',
+                            isUrdu
+                                ? 'اس مہم میں شامل ہوں اور اپنے بچے کی نمو دیکھیں!'
+                                : 'Join the adventure and watch your little one grow!',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontFamily: 'Nunito Sans',
@@ -369,83 +438,162 @@ bool _obscureConfirmPassword = true;
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(isUrdu ? 'والدین کا ای میل' : "Parent's Email", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B))),
+                            Text(
+                              isUrdu ? 'والدین کا ای میل' : "Parent's Email",
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
                             const SizedBox(height: 6),
                             TextField(
                               controller: _emailController,
                               decoration: const InputDecoration(
                                 hintText: 'parent@example.com',
-                                prefixIcon: Icon(Icons.mail_outline, color: Color(0xFF94A3B8), size: 20),
+                                prefixIcon: Icon(
+                                  Icons.mail_outline,
+                                  color: Color(0xFF94A3B8),
+                                  size: 20,
+                                ),
                                 border: OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Text(isUrdu ? 'پاس ورڈ بنائیں' : 'Create Password', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B))),
+                            Text(
+                              isUrdu ? 'پاس ورڈ بنائیں' : 'Create Password',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
                             const SizedBox(height: 6),
                             TextField(
                               controller: _passwordController,
                               obscureText: _obscurePassword,
                               decoration: InputDecoration(
                                 hintText: '••••••••••••',
-                                prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF94A3B8), size: 20),
+                                prefixIcon: const Icon(
+                                  Icons.lock_outline,
+                                  color: Color(0xFF94A3B8),
+                                  size: 20,
+                                ),
                                 suffixIcon: IconButton(
-                                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _obscurePassword = !_obscurePassword,
+                                  ),
                                 ),
                                 border: const OutlineInputBorder(),
                               ),
-                            ),const SizedBox(height: 16),
-Text(
-  isUrdu ? 'پاس ورڈ کی تصدیق کریں' : 'Confirm Password',
-  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF40484D)),
-),
-const SizedBox(height: 6),
-TextField(
-  controller: confirmPasswordController,
-  obscureText: _obscureConfirmPassword, // اس کا اپنا الگ ویری ایبل ہے
-  decoration: InputDecoration(
-    hintText: '••••••••••••',
-    prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF94A3B8), size: 20),
-    suffixIcon: IconButton(
-      icon: Icon(_obscureConfirmPassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-      onPressed: () {
-        setState(() {
-          _obscureConfirmPassword = !_obscureConfirmPassword; // صرف اسی فیلڈ کا پاسورڈ شو/ہائیڈ ہوگا
-        });
-      },
-    ),
-    border: const OutlineInputBorder(),
-  ),
-),
+                            ),
                             const SizedBox(height: 16),
-                            Text(isUrdu ? 'بچے کا نام' : "Child's Name", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B))),
+                            Text(
+                              isUrdu
+                                  ? 'پاس ورڈ کی تصدیق کریں'
+                                  : 'Confirm Password',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF40484D),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: confirmPasswordController,
+                              obscureText: _obscureConfirmPassword,
+                              decoration: InputDecoration(
+                                hintText: '••••••••••••',
+                                prefixIcon: const Icon(
+                                  Icons.lock_outline,
+                                  color: Color(0xFF94A3B8),
+                                  size: 20,
+                                ),
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscureConfirmPassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _obscureConfirmPassword =
+                                          !_obscureConfirmPassword;
+                                    });
+                                  },
+                                ),
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              isUrdu ? 'بچے کا نام' : "Child's Name",
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
                             const SizedBox(height: 6),
                             TextField(
                               controller: _nameController,
                               decoration: const InputDecoration(
                                 hintText: 'Sara Ahmed',
-                                prefixIcon: Icon(Icons.sentiment_satisfied_outlined, color: Color(0xFF94A3B8), size: 20),
+                                prefixIcon: Icon(
+                                  Icons.sentiment_satisfied_outlined,
+                                  color: Color(0xFF94A3B8),
+                                  size: 20,
+                                ),
                                 border: OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Text(isUrdu ? 'بچے کی عمر (سال)' : "Child's Age (Years)", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B))),
+                            Text(
+                              isUrdu ? 'بچے کی عمر (سال)' : "Child's Age (Years)",
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             Row(
                               children: ['3', '3.5', '4', '4.5', '5'].map((age) {
                                 bool isSelected = _selectedAge == age;
                                 return Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 3,
+                                    ),
                                     child: GestureDetector(
-                                      onTap: () => setState(() => _selectedAge = age),
+                                      onTap: () =>
+                                          setState(() => _selectedAge = age),
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(vertical: 10),
-                                        decoration: BoxDecoration(
-                                          color: isSelected ? const Color(0xFF2BB0E6) : const Color(0xFFF8FAFC),
-                                          borderRadius: BorderRadius.circular(12),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
                                         ),
-                                        child: Text(age, textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, color: isSelected ? Colors.white : Colors.black)),
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? const Color(0xFF2BB0E6)
+                                              : const Color(0xFFF8FAFC),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          age,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: isSelected
+                                                ? Colors.white
+                                                : Colors.black,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -453,27 +601,63 @@ TextField(
                               }).toList(),
                             ),
                             const SizedBox(height: 16),
-
-                            Text(isUrdu ? 'کلاس / پروگرام منتخب کریں' : 'Select Class / Program', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF64748B))),
+                            Text(
+                              isUrdu
+                                  ? 'کلاس / پروگرام منتخب کریں'
+                                  : 'Select Class / Program',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             Row(
                               children: [
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() => _selectedClass = 'Playgroup (PG)'),
+                                    onTap: () => setState(
+                                      () => _selectedClass = 'Playgroup (PG)',
+                                    ),
                                     child: Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: _selectedClass == 'Playgroup (PG)' ? const Color(0xFF2BB0E6).withOpacity(0.2) : const Color(0xFFF8FAFC),
+                                        color: _selectedClass == 'Playgroup (PG)'
+                                            ? const Color(0xFF2BB0E6)
+                                                .withOpacity(0.2)
+                                            : const Color(0xFFF8FAFC),
                                         borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(color: _selectedClass == 'Playgroup (PG)' ? const Color(0xFF2BB0E6) : Colors.transparent, width: 2),
+                                        border: Border.all(
+                                          color: _selectedClass ==
+                                                  'Playgroup (PG)'
+                                              ? const Color(0xFF2BB0E6)
+                                              : Colors.transparent,
+                                          width: 2,
+                                        ),
                                       ),
                                       child: Column(
                                         children: [
-                                          const Text('🎨', style: TextStyle(fontSize: 22)),
+                                          const Text(
+                                            '🎨',
+                                            style: TextStyle(fontSize: 22),
+                                          ),
                                           const SizedBox(height: 4),
-                                          Text(isUrdu ? 'پلے گروپ' : 'Playgroup (PG)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                          Text(isUrdu ? '(عمر 3-4)' : '(Ages 3-4)', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                          Text(
+                                            isUrdu
+                                                ? 'پلے گروپ'
+                                                : 'Playgroup (PG)',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          Text(
+                                            isUrdu ? '(عمر 3-4)' : '(Ages 3-4)',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -482,20 +666,50 @@ TextField(
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: GestureDetector(
-                                    onTap: () => setState(() => _selectedClass = 'Kindergarten (KG)'),
+                                    onTap: () => setState(
+                                      () => _selectedClass =
+                                          'Kindergarten (KG)',
+                                    ),
                                     child: Container(
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: _selectedClass == 'Kindergarten (KG)' ? const Color(0xFF2BB0E6).withOpacity(0.2) : const Color(0xFFF8FAFC),
+                                        color: _selectedClass ==
+                                                'Kindergarten (KG)'
+                                            ? const Color(0xFF2BB0E6)
+                                                .withOpacity(0.2)
+                                            : const Color(0xFFF8FAFC),
                                         borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(color: _selectedClass == 'Kindergarten (KG)' ? const Color(0xFF2BB0E6) : Colors.transparent, width: 2),
+                                        border: Border.all(
+                                          color: _selectedClass ==
+                                                  'Kindergarten (KG)'
+                                              ? const Color(0xFF2BB0E6)
+                                              : Colors.transparent,
+                                          width: 2,
+                                        ),
                                       ),
                                       child: Column(
                                         children: [
-                                          const Text('🚀', style: TextStyle(fontSize: 22)),
+                                          const Text(
+                                            '🚀',
+                                            style: TextStyle(fontSize: 22),
+                                          ),
                                           const SizedBox(height: 4),
-                                          Text(isUrdu ? 'کنڈرگارٹن' : 'Kindergarten (KG)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                          Text(isUrdu ? '(عمر 4-5)' : '(Ages 4-5)', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                          Text(
+                                            isUrdu
+                                                ? 'کنڈرگارٹن'
+                                                : 'Kindergarten (KG)',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          Text(
+                                            isUrdu ? '(عمر 4-5)' : '(Ages 4-5)',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -515,13 +729,21 @@ TextField(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           decoration: BoxDecoration(
-                            gradient: const LinearGradient(colors: [Color(0xFFFB8500), Color(0xFFFFAF1A)]),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFFB8500), Color(0xFFFFAF1A)],
+                            ),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Center(
                             child: Text(
-                              isUrdu ? 'اکاؤنٹ بنائیں اور سیکھنا شروع کریں 🚀' : 'Create Account & Start Learning 🚀',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                              isUrdu
+                                  ? 'اکاؤنٹ بنائیں اور سیکھنا شروع کریں 🚀'
+                                  : 'Create Account & Start Learning 🚀',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ),
@@ -532,24 +754,42 @@ TextField(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            isUrdu ? 'پہلے سے اکاؤنٹ ہے؟ ' : 'Already have an account? ',
-                            style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 13, color: Color(0xFF64748B)),
+                            isUrdu
+                                ? 'پہلے سے اکاؤنٹ ہے؟ '
+                                : 'Already have an account? ',
+                            style: const TextStyle(
+                              fontFamily: 'Nunito Sans',
+                              fontSize: 13,
+                              color: Color(0xFF64748B),
+                            ),
                           ),
                           GestureDetector(
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (context) => const WonderKidsLoginScreen()),
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const WonderKidsLoginScreen(),
+                                ),
                               );
                             },
                             child: Row(
                               children: [
                                 Text(
                                   isUrdu ? 'سائن ان کریں' : 'Sign In',
-                                  style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF006689),
+                                  ),
                                 ),
                                 const SizedBox(width: 2),
-                                const Icon(Icons.arrow_forward, size: 14, color: Color(0xFF006689)),
+                                const Icon(
+                                  Icons.arrow_forward,
+                                  size: 14,
+                                  color: Color(0xFF006689),
+                                ),
                               ],
                             ),
                           ),

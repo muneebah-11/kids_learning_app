@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/main.dart';
 import 'learn_screen.dart';
 
 class KidsHomeScreen extends StatefulWidget {
@@ -25,11 +26,38 @@ class KidsHomeScreen extends StatefulWidget {
 class _KidsHomeScreenState extends State<KidsHomeScreen> {
   int _totalStars = 0;
   int? _resolvedChildId;
+  bool _isUrdu = false;
 
   @override
   void initState() {
     super.initState();
+    _isUrdu = _isUrduFromGlobalSettings();
+    AppSettingsController.settingsNotifier.addListener(_onGlobalSettingsChanged);
     _loadChildStars();
+  }
+
+  @override
+  void dispose() {
+    AppSettingsController.settingsNotifier
+        .removeListener(_onGlobalSettingsChanged);
+    super.dispose();
+  }
+
+  bool _isUrduFromGlobalSettings() {
+    final rawLang =
+        (AppSettingsController.settingsNotifier.value['default_language'] ?? 'EN')
+            .toString()
+            .toUpperCase();
+    return rawLang == 'UR';
+  }
+
+  void _onGlobalSettingsChanged() {
+    final nextUrdu = _isUrduFromGlobalSettings();
+    if (mounted && _isUrdu != nextUrdu) {
+      setState(() {
+        _isUrdu = nextUrdu;
+      });
+    }
   }
 
   Future<void> _loadChildStars() async {
@@ -47,6 +75,8 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isUrdu = _isUrdu;
+
     return Scaffold(
       backgroundColor: const Color(0xFFEFECE6), // Laptop ki background screen
       body: Center(
@@ -72,48 +102,59 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                         color: const Color(0xFFFFB800).withOpacity(0.2),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.star_rounded, color: Color(0xFFFFB800), size: 28),
+                      child: const Icon(Icons.star_rounded,
+                          color: Color(0xFFFFB800), size: 28),
                     ),
                     const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text(
-                          'WonderKids Portal',
-                          style: TextStyle(
-                            fontFamily: 'Rubik',
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF004D68),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            isUrdu ? 'ونڈر کڈز پورٹل' : 'WonderKids Portal',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF004D68),
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Playing & Learning',
-                          style: TextStyle(
-                            fontFamily: 'Nunito Sans',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.grey.shade800,
+                          Text(
+                            isUrdu ? 'کھیلنا اور سیکھنا' : 'Playing & Learning',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Nunito Sans',
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.grey.shade800,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
                 actions: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFEFA8),
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
-                        BoxShadow(color: Colors.orange.withOpacity(0.2), offset: const Offset(0, 2), blurRadius: 4),
+                        BoxShadow(
+                          color: Colors.orange.withOpacity(0.2),
+                          offset: const Offset(0, 2),
+                          blurRadius: 4,
+                        ),
                       ],
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.star, color: Color(0xFFFF8500), size: 18),
+                        const Icon(Icons.star,
+                            color: Color(0xFFFF8500), size: 18),
                         const SizedBox(width: 4),
                         Text(
                           '$_totalStars',
@@ -134,7 +175,8 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFC2E8FF),
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF0083B0), width: 2),
+                      border:
+                          Border.all(color: const Color(0xFF0083B0), width: 2),
                     ),
                     child: const Icon(Icons.face, color: Color(0xFF004D68)),
                   ),
@@ -161,7 +203,8 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24.0),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 32),
                       decoration: BoxDecoration(
                         color: Colors.white.withOpacity(0.95),
                         borderRadius: BorderRadius.circular(30),
@@ -186,7 +229,8 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF2BB0E6).withOpacity(0.35),
+                                  color:
+                                      const Color(0xFF2BB0E6).withOpacity(0.35),
                                   blurRadius: 12,
                                   offset: const Offset(0, 6),
                                 ),
@@ -200,7 +244,9 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
 
                           // Welcome Heading
                           Text(
-                            'Welcome, ${widget.childName}! 👋',
+                            isUrdu
+                                ? 'خوش آمدید، ${widget.childName}! 👋'
+                                : 'Welcome, ${widget.childName}! 👋',
                             style: const TextStyle(
                               fontFamily: 'Rubik',
                               fontSize: 26,
@@ -214,7 +260,9 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
 
                           // Subtitle
                           Text(
-                            "Ready to start your fun learning journey in ${widget.childClass} today?",
+                            isUrdu
+                                ? 'کیا آپ آج ${widget.childClass} میں مزے سے سیکھنے کا سفر شروع کرنے کے لیے تیار ہیں؟'
+                                : "Ready to start your fun learning journey in ${widget.childClass} today?",
                             style: const TextStyle(
                               fontFamily: 'Nunito Sans',
                               fontSize: 14,
@@ -238,12 +286,15 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(26),
                                 ),
-                                shadowColor: const Color(0xFF004D68).withOpacity(0.5),
+                                shadowColor:
+                                    const Color(0xFF004D68).withOpacity(0.5),
                               ),
                               onPressed: () async {
                                 final targetId = await DatabaseHelper.instance
-                                    .resolveTargetChildId(_resolvedChildId ?? widget.childId);
-                                await DatabaseHelper.instance.setActiveChildId(targetId);
+                                    .resolveTargetChildId(
+                                        _resolvedChildId ?? widget.childId);
+                                await DatabaseHelper.instance
+                                    .setActiveChildId(targetId);
                                 if (!context.mounted) return;
                                 await Navigator.push(
                                   context,
@@ -253,17 +304,23 @@ class _KidsHomeScreenState extends State<KidsHomeScreen> {
                                 );
                                 await _loadChildStars();
                               },
-                              child: const Row(
+                              child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(Icons.rocket_launch_rounded, size: 22),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Start Learning 🚀',
-                                    style: TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w900,
+                                  const Icon(Icons.rocket_launch_rounded,
+                                      size: 22),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      isUrdu
+                                          ? 'سیکھنا شروع کریں 🚀'
+                                          : 'Start Learning 🚀',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                      ),
                                     ),
                                   ),
                                 ],

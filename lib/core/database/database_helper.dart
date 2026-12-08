@@ -181,7 +181,7 @@ class DatabaseHelper {
 
     String path;
     if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      Directory documentsDirectory = await getApplicationDocumentsDirectory();
+      final Directory documentsDirectory = await getApplicationDocumentsDirectory();
       path = join(documentsDirectory.path, filePath);
     } else {
       final dbPath = await getDatabasesPath();
@@ -190,9 +190,45 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
+    );
+  }
+
+  Future<void> _createFeedbackAndSettingsTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS user_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_email TEXT,
+        rating INTEGER NOT NULL DEFAULT 5,
+        category TEXT NOT NULL DEFAULT 'General',
+        message TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        synced_to_server INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        default_language TEXT NOT NULL DEFAULT 'EN',
+        sound_enabled INTEGER NOT NULL DEFAULT 1,
+        notifications_enabled INTEGER NOT NULL DEFAULT 1,
+        large_text INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.insert(
+      'app_settings',
+      {
+        'id': 1,
+        'default_language': 'EN',
+        'sound_enabled': 1,
+        'notifications_enabled': 1,
+        'large_text': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
 
@@ -243,6 +279,8 @@ class DatabaseHelper {
       'id': 1,
       'active_child_id': null,
     });
+
+    await _createFeedbackAndSettingsTables(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -315,6 +353,101 @@ class DatabaseHelper {
         [today],
       );
     }
+
+    if (oldVersion < 5) {
+      await _createFeedbackAndSettingsTables(db);
+    }
+  }
+
+  Future<bool> verifyParentCredentials(String email, String password) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty || password.isEmpty) return false;
+    final storedPassword = await getPasswordByEmail(normalizedEmail);
+    if (storedPassword == null) return false;
+    return storedPassword == password;
+  }
+
+  Future<int> saveFeedbackOffline({
+    String? userEmail,
+    required int rating,
+    required String category,
+    required String message,
+    DateTime? createdAt,
+    bool syncedToServer = false,
+  }) async {
+    final db = await database;
+    return await db.insert('user_feedback', {
+      'user_email': userEmail?.trim().toLowerCase(),
+      'rating': rating.clamp(1, 5),
+      'category': category.trim().isEmpty ? 'General' : category.trim(),
+      'message': message.trim(),
+      'created_at': (createdAt ?? DateTime.now()).toIso8601String(),
+      'synced_to_server': syncedToServer ? 1 : 0,
+    });
+  }
+
+  Future<List> getAllFeedbacks() async {
+    final db = await database;
+    return await db.query(
+      'user_feedback',
+      orderBy: 'id DESC',
+    );
+  }
+
+  Future<int> markFeedbackSynced(int feedbackId) async {
+    final db = await database;
+    return await db.update(
+      'user_feedback',
+      {'synced_to_server': 1},
+      where: 'id = ?',
+      whereArgs: [feedbackId],
+    );
+  }
+
+  Future getAppSettings() async {
+    final db = await database;
+    final rows = await db.query('app_settings', where: 'id = 1', limit: 1);
+    if (rows.isEmpty) {
+      return {
+        'default_language': 'EN',
+        'sound_enabled': true,
+        'notifications_enabled': true,
+        'large_text': false,
+      };
+    }
+    final r = rows.first;
+    return {
+      'default_language': (r['default_language'] ?? 'EN').toString(),
+      'sound_enabled': ((r['sound_enabled'] as int?) ?? 1) == 1,
+      'notifications_enabled': ((r['notifications_enabled'] as int?) ?? 1) == 1,
+      'large_text': ((r['large_text'] as int?) ?? 0) == 1,
+    };
+  }
+
+  Future<void> saveAppSettings({
+    String? defaultLanguage,
+    bool? soundEnabled,
+    bool? notificationsEnabled,
+    bool? largeText,
+  }) async {
+    final db = await database;
+    final current = await getAppSettings();
+    await db.insert(
+      'app_settings',
+      {
+        'id': 1,
+        'default_language':
+            (defaultLanguage ?? current['default_language']).toString(),
+        'sound_enabled':
+            (soundEnabled ?? current['sound_enabled']) == true ? 1 : 0,
+        'notifications_enabled':
+            (notificationsEnabled ?? current['notifications_enabled']) == true
+                ? 1
+                : 0,
+        'large_text': (largeText ?? current['large_text']) == true ? 1 : 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<void> setActiveChildId(int childId) async {
@@ -411,7 +544,7 @@ class DatabaseHelper {
     return childId;
   }
 
-  Future getChildrenForParent(String email) async {
+  Future<List> getChildrenForParent(String email) async {
     final db = await database;
     return await db.rawQuery('''
       SELECT children.* FROM children
