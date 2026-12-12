@@ -113,58 +113,14 @@ class DatabaseHelper {
         cleaned == 'shapes_and_colors') {
       return 'shapes_and_colors';
     }
+    if (cleaned.contains('islamic') ||
+        cleaned.contains('dua') ||
+        cleaned.contains('kalma') ||
+        cleaned.contains('surah') ||
+        cleaned.contains('namaz')) {
+      return 'islamic';
+    }
     return cleaned.isEmpty ? 'general' : cleaned;
-  }
-
-  static String? _normalizeGrade(String? rawValue) {
-    final v = (rawValue ?? '').trim().toLowerCase();
-    if (v.isEmpty) return null;
-    if (v.contains('kg') ||
-        v.contains('kinder') ||
-        v.contains('4') ||
-        v.contains('5')) {
-      return 'kg';
-    }
-    if (v.contains('pg') || v.contains('play') || v.contains('3')) {
-      return 'pg';
-    }
-    return null;
-  }
-
-  static String? _detectModuleGrade(String moduleName, {String? sectionGrade}) {
-    final explicit = _normalizeGrade(sectionGrade);
-    if (explicit != null) return explicit;
-
-    final m = moduleName.trim().toLowerCase();
-    if (m.contains('kindergarten') || m.contains('_kg') || m.startsWith('kg_')) {
-      return 'kg';
-    }
-    if (m.contains('playgroup') || m.contains('_pg') || m.startsWith('pg_')) {
-      return 'pg';
-    }
-    return null;
-  }
-
-  Future<String?> _getChildGrade(Database db, int childId) async {
-    final rows = await db.query(
-      'children',
-      columns: ['age', 'class_program'],
-      where: 'id = ?',
-      whereArgs: [childId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-
-    final row = rows.first;
-    final fromProgram = _normalizeGrade(row['class_program']?.toString());
-    if (fromProgram != null) return fromProgram;
-
-    final ageText = (row['age'] ?? '').toString();
-    final ageNum = int.tryParse(RegExp(r'\d+').firstMatch(ageText)?.group(0) ?? '');
-    if (ageNum != null) {
-      return ageNum <= 3 ? 'pg' : 'kg';
-    }
-    return null;
   }
 
   Future<Database> get database async {
@@ -680,16 +636,6 @@ class DatabaseHelper {
     final targetChildId = await resolveTargetChildId(childId);
     final db = await database;
 
-    final childGrade = await _getChildGrade(db, targetChildId);
-    final moduleGrade =
-        _detectModuleGrade(moduleName, sectionGrade: sectionGrade);
-
-    if (childGrade != null &&
-        moduleGrade != null &&
-        childGrade != moduleGrade) {
-      return 0;
-    }
-
     final targetDate = (progressDate != null && progressDate.trim().isNotEmpty)
         ? progressDate.trim()
         : todayDateKey();
@@ -701,9 +647,8 @@ class DatabaseHelper {
 
     final existing = await db.query(
       'user_progress',
-      where:
-          'child_id = ? AND module_name = ? AND subject_key = ? AND progress_date = ?',
-      whereArgs: [targetChildId, moduleName, normalizedSubject, targetDate],
+      where: 'child_id = ? AND module_name = ? AND subject_key = ?',
+      whereArgs: [targetChildId, moduleName, normalizedSubject],
       limit: 1,
     );
 
@@ -721,6 +666,7 @@ class DatabaseHelper {
       await db.update(
         'user_progress',
         {
+          'progress_date': targetDate,
           'stars_earned': nextStars,
           'completed_lessons': nextDone,
           'total_lessons': safeTotal,
@@ -772,16 +718,31 @@ class DatabaseHelper {
     int totalCurriculumModules = 22,
   }) async {
     final db = await database;
-    final targetDate = (date != null && date.trim().isNotEmpty)
+    final requestedDate = (date != null && date.trim().isNotEmpty)
         ? date.trim()
-        : todayDateKey();
+        : '';
 
-    final rows = await db.rawQuery('''
-      SELECT *
-      FROM user_progress
-      WHERE child_id = ?
-        AND (progress_date = ? OR (progress_date = '' AND ? = ?))
-    ''', [childId, targetDate, targetDate, todayDateKey()]);
+    List rows;
+    if (requestedDate.isNotEmpty) {
+      rows = await db.rawQuery('''
+        SELECT *
+        FROM user_progress
+        WHERE child_id = ? AND progress_date = ?
+      ''', [childId, requestedDate]);
+      if (rows.isEmpty) {
+        rows = await db.rawQuery('''
+          SELECT *
+          FROM user_progress
+          WHERE child_id = ?
+        ''', [childId]);
+      }
+    } else {
+      rows = await db.rawQuery('''
+        SELECT *
+        FROM user_progress
+        WHERE child_id = ?
+      ''', [childId]);
+    }
 
     int totalStars = 0;
     int totalMinutes = 0;
@@ -793,7 +754,8 @@ class DatabaseHelper {
       final mins = (row['minutes_spent'] as int?) ?? 0;
       final done = (row['completed_lessons'] as int?) ?? 0;
       final modName = (row['module_name'] ?? '').toString();
-      final subjKey = normalizeSubjectKey((row['subject_key'] ?? 'general').toString());
+      final subjKey =
+          normalizeSubjectKey((row['subject_key'] ?? 'general').toString());
 
       totalStars += stars;
       totalMinutes += mins;
@@ -837,7 +799,7 @@ class DatabaseHelper {
     });
 
     return ChildReportData(
-      reportDate: targetDate,
+      reportDate: requestedDate.isNotEmpty ? requestedDate : todayDateKey(),
       totalStars: totalStars,
       badgesWon: badgesWon,
       totalMinutes: totalMinutes,

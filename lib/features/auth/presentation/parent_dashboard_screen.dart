@@ -5,6 +5,7 @@ import 'signup_screen.dart';
 import 'kids_home_screen.dart';
 import 'child_report_view.dart';
 import 'settings_screen.dart';
+import 'settings/settings_models.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final String parentEmail;

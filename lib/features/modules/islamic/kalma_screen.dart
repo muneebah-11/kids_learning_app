@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
 
 class KalmaModel {
-  final int id;
+  final String id;
   final int num;
   final String nameEn;
   final String nameUr;
@@ -56,13 +59,14 @@ class _KalmaScreenState extends State<KalmaScreen> {
   int? resolvedChildId;
   bool currentLangUrdu = false;
   late int totalStars;
+  bool _cancelSpeechRequested = false;
 
-  final Set<int> claimedRewards = {};
+  final Set<String> claimedRewards = {};
   late FlutterTts flutterTts;
 
-  final List<KalmaModel> kalmasList = const [
+  final List<KalmaModel> _baseKalmasList = const [
     KalmaModel(
-      id: 1,
+      id: 'base_1',
       num: 1,
       nameEn: 'First Kalma (Kalma Tayyab)',
       nameUr: 'کلمہ طیب',
@@ -79,7 +83,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
       stage: 'pg',
     ),
     KalmaModel(
-      id: 2,
+      id: 'base_2',
       num: 2,
       nameEn: 'Second Kalma (Kalma Shahadat)',
       nameUr: 'کلمہ شہادت',
@@ -97,7 +101,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
       stage: 'pg',
     ),
     KalmaModel(
-      id: 3,
+      id: 'base_3',
       num: 3,
       nameEn: 'Third Kalma (Kalma Tamjeed)',
       nameUr: 'کلمہ تمجید',
@@ -115,7 +119,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
       stage: 'pg',
     ),
     KalmaModel(
-      id: 4,
+      id: 'base_4',
       num: 4,
       nameEn: 'Fourth Kalma (Kalma Tauheed)',
       nameUr: 'کلمہ توحید',
@@ -133,7 +137,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
       stage: 'kg',
     ),
     KalmaModel(
-      id: 5,
+      id: 'base_5',
       num: 5,
       nameEn: 'Fifth Kalma (Kalma Astaghfar)',
       nameUr: 'کلمہ استغفار',
@@ -151,7 +155,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
       stage: 'kg',
     ),
     KalmaModel(
-      id: 6,
+      id: 'base_6',
       num: 6,
       nameEn: 'Sixth Kalma (Kalma Radd-e-Kufr)',
       nameUr: 'کلمہ رد کفر',
@@ -170,12 +174,16 @@ class _KalmaScreenState extends State<KalmaScreen> {
     ),
   ];
 
+  List<KalmaModel> kalmasList = [];
+
   @override
   void initState() {
     super.initState();
+    kalmasList = List<KalmaModel>.from(_baseKalmasList);
     totalStars = widget.initialStars;
     _initTts();
     _loadChildAndProgress();
+    _loadDynamicKalmasFromJson();
   }
 
   @override
@@ -190,12 +198,131 @@ class _KalmaScreenState extends State<KalmaScreen> {
   Future<void> _initTts() async {
     flutterTts = FlutterTts();
     try {
+      await flutterTts.awaitSpeakCompletion(true);
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.4);
+      await flutterTts.setSpeechRate(0.36);
       await flutterTts.setVolume(1.0);
-      await flutterTts.setPitch(1.0);
+      await flutterTts.setPitch(1.02);
     } catch (e) {
       debugPrint('Kalma TTS init error: $e');
+    }
+  }
+
+  String _normalizeImagePath(dynamic rawPath, String fallbackPath) {
+    String val = (rawPath ?? '').toString().trim();
+    val = val.replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) return fallbackPath;
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  String _resolveStageFromSectionAndGrade(dynamic sectionRaw, dynamic gradeRaw) {
+    final String sec = (sectionRaw ?? '').toString().trim().toLowerCase();
+    final String grd = (gradeRaw ?? '').toString().trim().toLowerCase();
+    if (sec == '4-5' ||
+        sec.contains('4-5') ||
+        sec.contains('4 to 5') ||
+        grd == 'kg' ||
+        grd.contains('kinder')) {
+      return 'kg';
+    }
+    return 'pg';
+  }
+
+  Future<void> _loadDynamicKalmasFromJson() async {
+    try {
+      final String rawJson =
+          await rootBundle.loadString('assets/islamic_content.json');
+      final Map<String, dynamic> decoded = json.decode(rawJson);
+      final List<dynamic> rawItems =
+          decoded['islamicItems'] is List ? decoded['islamicItems'] : [];
+
+      final List<KalmaModel> dynamicItems = [];
+      int nextNum = _baseKalmasList.length + 1;
+
+      for (int i = 0; i < rawItems.length; i++) {
+        final item = rawItems[i];
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+
+        final String cat =
+            (map['category'] ?? '').toString().trim().toLowerCase();
+        final bool isKalmaCategory =
+            cat == 'kalma' || cat == 'kalmas' || cat.contains('kalma');
+        if (!isKalmaCategory) continue;
+
+        final String resolvedStage = _resolveStageFromSectionAndGrade(
+          map['section'],
+          map['stage'] ?? map['grade'],
+        );
+
+        final String rawId = (map['id'] ?? 'json_kalma_$i').toString().trim();
+        final String arabic = (map['arabic'] ?? '').toString().trim();
+        final String nameEn = (map['titleEn'] ??
+                map['nameEn'] ??
+                map['title'] ??
+                (rawId.isNotEmpty ? rawId.replaceAll('_', ' ') : 'Kalma'))
+            .toString()
+            .trim();
+        final String nameUr =
+            (map['titleUr'] ?? map['nameUr'] ?? nameEn).toString().trim();
+        final String subEn =
+            (map['subEn'] ?? map['subCategoryEn'] ?? 'Sacred Kalma')
+                .toString()
+                .trim();
+        final String subUr =
+            (map['subUr'] ?? map['subCategoryUr'] ?? 'مقدس کلمہ')
+                .toString()
+                .trim();
+        final String engTrans = (map['translationEn'] ??
+                map['engTrans'] ??
+                map['meaningEn'] ??
+                nameEn)
+            .toString()
+            .trim();
+        final String urduTrans = (map['translationUr'] ??
+                map['urduTrans'] ??
+                map['meaningUr'] ??
+                nameUr)
+            .toString()
+            .trim();
+        final int stars = int.tryParse((map['stars'] ?? '').toString()) ??
+            (resolvedStage == 'kg' ? 2 : 1);
+        final String img = _normalizeImagePath(
+          map['imagePath'] ?? map['image'] ?? map['assetImagePath'],
+          resolvedStage == 'kg'
+              ? 'assets/images/kalma_4.png'
+              : 'assets/images/kalma_1.png',
+        );
+
+        if (arabic.isEmpty && nameEn.isEmpty) continue;
+
+        dynamicItems.add(
+          KalmaModel(
+            id: 'json_$rawId',
+            num: nextNum++,
+            nameEn: nameEn,
+            nameUr: nameUr,
+            subEn: subEn,
+            subUr: subUr,
+            arabic: arabic.isEmpty ? nameEn : arabic,
+            engTrans: engTrans,
+            urduTrans: urduTrans,
+            stars: stars > 0 ? stars : 1,
+            duration: (map['duration'] ?? '0:15').toString().trim(),
+            imagePath: img,
+            stage: resolvedStage,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        kalmasList = [..._baseKalmasList, ...dynamicItems];
+      });
+    } catch (e) {
+      debugPrint('Kalma JSON load error: $e');
     }
   }
 
@@ -259,8 +386,6 @@ class _KalmaScreenState extends State<KalmaScreen> {
   Future<void> _claimKalmaReward(KalmaModel kalma) async {
     await _stopSpeech();
 
-    // اگر بچہ اپنے گریڈ کے علاوہ کسی دوسرے سیکشن میں ہے تو اسکرین نارمل رہے گی،
-    // بس اسٹارز اس کی پروگریس رپورٹ میں ایڈ نہیں ہوں گے۔
     if (!_canEarnInStage(kalma.stage)) {
       _showToast(
         currentLangUrdu
@@ -289,7 +414,8 @@ class _KalmaScreenState extends State<KalmaScreen> {
           await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
       resolvedChildId = childId;
 
-      final stageKalmas = kalmasList.where((k) => k.stage == kalma.stage).length;
+      final stageKalmas =
+          kalmasList.where((k) => k.stage == kalma.stage).length;
 
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
@@ -328,6 +454,7 @@ class _KalmaScreenState extends State<KalmaScreen> {
 
   @override
   void dispose() {
+    _cancelSpeechRequested = true;
     flutterTts.stop();
     super.dispose();
   }
@@ -363,17 +490,41 @@ class _KalmaScreenState extends State<KalmaScreen> {
     );
   }
 
+  List<String> _splitIntoPauses(String text) {
+    final parts = text
+        .split(RegExp(r'[•\n،,.؟!۔؛]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? [text.trim()] : parts;
+  }
+
   Future<void> _speakKalma(String arabicText) async {
+    _cancelSpeechRequested = false;
+    final segments = _splitIntoPauses(arabicText);
+
     try {
       await flutterTts.stop();
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.speak(arabicText);
+      await flutterTts.setSpeechRate(0.36);
+      await flutterTts.setVolume(1.0);
+      await flutterTts.setPitch(1.02);
+
+      for (int i = 0; i < segments.length; i++) {
+        if (_cancelSpeechRequested || !mounted) return;
+        await flutterTts.speak(segments[i]);
+        if (_cancelSpeechRequested || !mounted) return;
+        if (i < segments.length - 1) {
+          await Future.delayed(const Duration(milliseconds: 650));
+        }
+      }
     } catch (e) {
       debugPrint('Kalma speak error: $e');
     }
   }
 
   Future<void> _stopSpeech() async {
+    _cancelSpeechRequested = true;
     try {
       await flutterTts.stop();
     } catch (_) {}
@@ -414,50 +565,58 @@ class _KalmaScreenState extends State<KalmaScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFC2E8FF),
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '${kalma.num}',
-                              style: const TextStyle(
-                                fontFamily: 'Rubik',
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF004D68),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFC2E8FF),
+                                shape: BoxShape.circle,
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                kalma.nameEn,
+                              alignment: Alignment.center,
+                              child: Text(
+                                '${kalma.num}',
                                 style: const TextStyle(
                                   fontFamily: 'Rubik',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF1B1C19),
-                                ),
-                              ),
-                              Text(
-                                '${kalma.nameUr} • ${kalma.subEn}',
-                                style: const TextStyle(
-                                  fontFamily: 'Nunito Sans',
-                                  fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: Color(0xFF3E484F),
+                                  color: Color(0xFF004D68),
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    kalma.nameEn,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF1B1C19),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${kalma.nameUr} • ${kalma.subEn}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontFamily: 'Nunito Sans',
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF3E484F),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       IconButton(
                         onPressed: () {
@@ -564,7 +723,9 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                               BorderRadius.circular(12),
                                         ),
                                         child: Text(
-                                          modalUrdu ? 'Show English' : 'Show Urdu',
+                                          modalUrdu
+                                              ? 'Show English'
+                                              : 'Show Urdu',
                                           style: const TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 11,
@@ -672,7 +833,9 @@ class _KalmaScreenState extends State<KalmaScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      _stopSpeech();
+    });
   }
 
   @override
@@ -691,117 +854,119 @@ class _KalmaScreenState extends State<KalmaScreen> {
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 16.0, vertical: 8.0),
+                      horizontal: 14.0, vertical: 8.0),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              _stopSpeech();
-                              Navigator.maybePop(context);
-                            },
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(21),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0xFFDBDAD4),
-                                    offset: Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.arrow_back,
-                                color: Color(0xFF1B1C19),
-                                size: 22,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text(
-                                'Kalmas (کلمہ مبارک)',
-                                style: TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF1B1C19),
-                                ),
-                              ),
-                              Text(
-                                currentLangUrdu
-                                    ? 'مقدس کلمے سنیں اور سیکھیں'
-                                    : 'Learn sacred Kalmas with audio & translation',
-                                style: const TextStyle(
-                                  fontFamily: 'Nunito Sans',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF3E484F),
-                                ),
+                      InkWell(
+                        onTap: () {
+                          _stopSpeech();
+                          Navigator.maybePop(context);
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0xFFDBDAD4),
+                                offset: Offset(0, 3),
                               ),
                             ],
                           ),
-                        ],
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.arrow_back,
+                            color: Color(0xFF1B1C19),
+                            size: 20,
+                          ),
+                        ),
                       ),
-                      Row(
-                        children: [
-                          InkWell(
-                            onTap: () {
-                              setState(() {
-                                currentLangUrdu = !currentLangUrdu;
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(20),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0xFFBDC8D0),
-                                    offset: Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: const Text('🌐',
-                                  style: TextStyle(fontSize: 16)),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFDDB6),
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0xFFFFB958),
-                                  offset: Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Text(
-                              '⭐ $totalStars',
-                              style: const TextStyle(
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Text(
+                              'Kalmas (کلمہ مبارک)',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
                                 fontFamily: 'Rubik',
-                                fontSize: 13,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w900,
-                                color: Color(0xFF2A1800),
+                                color: Color(0xFF1B1C19),
                               ),
                             ),
+                            Text(
+                              currentLangUrdu
+                                  ? 'مقدس کلمے سنیں اور سیکھیں'
+                                  : 'Learn sacred Kalmas with audio & translation',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Nunito Sans',
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF3E484F),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () {
+                          setState(() {
+                            currentLangUrdu = !currentLangUrdu;
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0xFFBDC8D0),
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
-                        ],
+                          child:
+                              const Text('🌐', style: TextStyle(fontSize: 15)),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFDDB6),
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0xFFFFB958),
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          '⭐ $totalStars',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF2A1800),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -965,8 +1130,8 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                         const SizedBox(height: 2),
                                         Text(
                                           currentLangUrdu
-                                              ? '۳ بنیادی دعائیں • عمر ۳-۴'
-                                              : '3 Foundation • Ages 3-4',
+                                              ? 'بنیادی کلمے • عمر ۳-۴'
+                                              : 'Foundation • Ages 3-4',
                                           style: const TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 9,
@@ -1031,8 +1196,8 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                         const SizedBox(height: 2),
                                         Text(
                                           currentLangUrdu
-                                              ? '۳ اعلیٰ کلمے • عمر ۴-۵'
-                                              : '3 Higher • Ages 4-5',
+                                              ? 'اعلیٰ کلمے • عمر ۴-۵'
+                                              : 'Higher • Ages 4-5',
                                           style: const TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 9,
@@ -1081,52 +1246,66 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 32,
-                                              height: 32,
-                                              decoration: const BoxDecoration(
-                                                color: Color(0xFFC2E8FF),
-                                                shape: BoxShape.circle,
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                '${kalma.num}',
-                                                style: const TextStyle(
-                                                  fontFamily: 'Rubik',
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF004D68),
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 32,
+                                                height: 32,
+                                                decoration: const BoxDecoration(
+                                                  color: Color(0xFFC2E8FF),
+                                                  shape: BoxShape.circle,
                                                 ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  kalma.nameEn,
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  '${kalma.num}',
                                                   style: const TextStyle(
                                                     fontFamily: 'Rubik',
-                                                    fontSize: 15,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Color(0xFF006689),
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '${kalma.nameUr} • ${kalma.subEn}',
-                                                  style: const TextStyle(
-                                                    fontFamily: 'Nunito Sans',
-                                                    fontSize: 10,
                                                     fontWeight: FontWeight.bold,
-                                                    color: Color(0xFF3E484F),
+                                                    color: Color(0xFF004D68),
                                                   ),
                                                 ),
-                                              ],
-                                            ),
-                                          ],
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      kalma.nameEn,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontFamily: 'Rubik',
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: Color(0xFF006689),
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '${kalma.nameUr} • ${kalma.subEn}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontFamily:
+                                                            'Nunito Sans',
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: Color(0xFF3E484F),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
+                                        const SizedBox(width: 8),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 10, vertical: 4),

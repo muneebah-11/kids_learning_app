@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'core/database/database_helper.dart';
 import 'features/auth/presentation/welcome_screen.dart';
+import 'services/app_config_service.dart';
 
 class AppSettingsController {
   AppSettingsController._();
 
-  static final ValueNotifier settingsNotifier =
-      ValueNotifier({
+  static final ValueNotifier settingsNotifier = ValueNotifier({
     'default_language': 'EN',
     'sound_enabled': true,
     'notifications_enabled': true,
@@ -98,6 +99,22 @@ class AppSettingsController {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: const FirebaseOptions(
+          apiKey: 'AIzaSyAdZHamu4XI7FFhFvyIA7voP9gZNhCIvc4',
+          appId: '1:462293978355:android:f9f74630b2cce8641bfb86',
+          messagingSenderId: '462293978355',
+          projectId: 'kids-learning-app-ba74a',
+          storageBucket: 'kids-learning-app-ba74a.firebasestorage.app',
+        ),
+      );
+    }
+  } catch (e) {
+    debugPrint('Firebase init error: $e');
+  }
+  await AppConfigService.instance.loadConfig();
   await AppSettingsController.loadFromDatabase();
   runApp(const MyApp());
 }

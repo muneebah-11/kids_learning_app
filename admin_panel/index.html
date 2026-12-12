@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kids Learning App Admin Panel</title>
+  <style>
+    :root {
+      --bg: #fbf9f3;
+      --card: #ffffff;
+      --primary: #004d68;
+      --primary-light: #006689;
+      --accent: #ffaa1d;
+      --pill: #c2e8ff;
+      --text: #1b1c19;
+      --muted: #40484d;
+      --border: #e4e2dd;
+      --danger: #ba1a1a;
+      --danger-bg: #ffdad6;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      background: var(--primary); color: #fff; padding: 16px 24px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header small { color: var(--pill); display: block; font-size: 12px; }
+    .header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      border: none; border-radius: 999px; padding: 10px 18px; font-weight: 700;
+      cursor: pointer; font-size: 13px; transition: 0.15s;
+    }
+    .btn-accent { background: var(--accent); color: #2a1800; }
+    .btn-light { background: var(--pill); color: #001e2c; }
+    .btn-primary { background: var(--primary-light); color: #fff; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); padding: 6px 12px; }
+    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    .container { max-width: 1140px; margin: 24px auto; padding: 0 16px; display: grid; gap: 20px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab { background: #eae8e2; color: var(--muted); }
+    .tab.active { background: var(--primary); color: #fff; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px;
+    }
+    .card h2 { margin-top: 0; color: var(--primary); font-size: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border: 1.5px solid var(--border);
+      border-radius: 10px; font-size: 14px; background: var(--bg);
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--pill); color: var(--primary); }
+    .badge-resolved { background: #dcfce7; color: #166534; }
+    .hidden { display: none; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--primary); color: #fff;
+      padding: 12px 20px; border-radius: 999px; font-weight: 600; display: none; z-index: 999;
+    }
+    .path-hint {
+      margin-top: 8px; font-size: 12px; color: var(--muted);
+    }
+    .action-group { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Kids Learning App Admin Panel</h1>
+      <small>Dynamic Content Control, Learning Sections, Media, Islamic Content &amp; User Progress</small>
+    </div>
+    <div class="header-actions">
+      <button class="btn-light" onclick="document.getElementById('importFile').click()">Import JSON</button>
+      <input type="file" id="importFile" accept=".json" class="hidden" onchange="importConfig(event)" />
+      <button class="btn-accent" onclick="exportConfig()">Export app_config.json</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('modulesTab', this)">1. Learning Sections</button>
+      <button class="tab" onclick="switchTab('quizTab', this)">2. Content &amp; Quiz CRUD</button>
+      <button class="tab" onclick="switchTab('mediaTab', this)">3. Upload Media Files</button>
+      <button class="tab" onclick="switchTab('islamicTab', this)">4. Islamic Content</button>
+      <button class="tab" onclick="switchTab('usersTab', this)">5. User Data &amp; Progress</button>
+      <button class="tab" onclick="switchTab('feedbackTab', this)">6. Feedback Inbox</button>
+    </div>
+
+    <!-- 1. Manage Learning Sections (Add / Edit / Toggle / Delete) -->
+    <div id="modulesTab" class="card">
+      <h2>Manage Learning Sections (Add / Update / Delete)</h2>
+      <div class="grid-3">
+        <div><label>Section / Module ID</label><input id="modId" placeholder="e.g. shapes_colors" /></div>
+        <div><label>English Title</label><input id="modTitleEn" placeholder="e.g. Shapes &amp; Colors" /></div>
+        <div><label>Urdu Title</label><input id="modTitleUr" placeholder="مثلاً اشکال اور رنگ" /></div>
+        <div><label>English Prompt</label><input id="modPromptEn" placeholder="Tap the Circle!" /></div>
+        <div><label>Urdu Prompt</label><input id="modPromptUr" placeholder="دائرہ کو چھوئیں!" /></div>
+        <div><label>Display Order</label><input id="modOrder" type="number" value="1" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveModule()">Save / Update Section</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Order</th><th>ID</th><th>Title (EN / UR)</th><th>Prompt (EN / UR)</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="modulesTable"></tbody>
+      </table>
+    </div>
+
+    <!-- 2. Add / Update / Delete Content & Quiz -->
+    <div id="quizTab" class="card hidden">
+      <h2>Add / Update / Delete Content &amp; Quiz Items</h2>
+      <div class="grid-3">
+        <div><label>Item / Question ID</label><input id="qId" placeholder="e.g. q2" /></div>
+        <div><label>Section / Module ID</label><input id="qModId" placeholder="english_abc" /></div>
+        <div><label>Correct Answer</label><input id="qCorrect" placeholder="Eyes" /></div>
+        <div><label>Content / Question (English)</label><input id="qEn" placeholder="Which part helps us see?" /></div>
+        <div><label>Content / Question (Urdu)</label><input id="qUr" placeholder="ہم کس حصے سے دیکھتے ہیں؟" /></div>
+        <div><label>Options (Comma separated)</label><input id="qOptions" placeholder="Eyes, Ears, Hands" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveQuiz()">Save / Update Content</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Section</th><th>Content / Question</th><th>Correct</th><th>Options</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="quizTable"></tbody>
+      </table>
+    </div>
+
+    <!-- 3. Upload Media Files -->
+    <div id="mediaTab" class="card hidden">
+      <h2>Upload &amp; Register Media Files (Audio / Images)</h2>
+      <div class="grid-3">
+        <div><label>Media ID</label><input id="mediaId" placeholder="e.g. alif_audio" /></div>
+        <div><label>Section / Module ID</label><input id="mediaModId" placeholder="urdu_haroof" /></div>
+        <div><label>Media Type</label>
+          <select id="mediaType">
+            <option value="audio">Audio (MP3/OGG/WAV)</option>
+            <option value="image">Image (PNG/JPG)</option>
+          </select>
+        </div>
+        <div><label>Select Local File (Optional)</label><input id="mediaFilePicker" type="file" accept="audio/*,image/*" onchange="onMediaFilePicked(event)" /></div>
+        <div><label>App Asset Path</label><input id="mediaPath" placeholder="assets/images/haroof_letters.png" /></div>
+        <div><label>Label / Title</label><input id="mediaLabel" placeholder="Alif Pronunciation" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveMedia()">Save / Update Media</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Section</th><th>Type</th><th>Asset Path</th><th>Label</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="mediaTable"></tbody>
+      </table>
+    </div>
+
+    <!-- 4. Manage Islamic Content -->
+    <div id="islamicTab" class="card hidden">
+      <h2>Manage Islamic Content (Basic Duas, Kalma, Short Surahs, Namaz Learning)</h2>
+      <div class="grid-3">
+        <div><label>Item ID</label><input id="islId" placeholder="e.g. dua_before_eating" /></div>
+        <div>
+          <label>Category (Sub-Module)</label>
+          <select id="islCategory">
+            <option value="Basic Duas">Basic Duas</option>
+            <option value="Kalma">Kalma</option>
+            <option value="Short Surahs">Short Surahs</option>
+            <option value="Namaz Learning">Namaz Learning</option>
+          </select>
+        </div>
+        <div>
+          <label>Child Section (3-4 or 4-5)</label>
+          <select id="islSection">
+            <option value="3-4">3-4 (Play Group / PG)</option>
+            <option value="4-5">4-5 (Kindergarten / KG)</option>
+          </select>
+        </div>
+        <div><label>Arabic / Main Text</label><input id="islArabic" placeholder="بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ" /></div>
+        <div><label>English Title / Meaning</label><input id="islEn" placeholder="In the name of Allah" /></div>
+        <div><label>Urdu Title / Meaning</label><input id="islUr" placeholder="اللہ کے نام سے شروع" /></div>
+        <div>
+          <label>Image Path</label>
+          <input id="islImage" placeholder="e.g. assets/images/dua_eating.png" />
+        </div>
+        <div><label>Display Order</label><input id="islOrder" type="number" value="1" /></div>
+      </div>
+
+      <div class="path-hint">
+        Example: <code>assets/images/dua_eating.png</code> (save your image inside <code>assets/images/</code> and paste its path here).
+      </div>
+
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveIslamic()">Save / Update Islamic Item</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Order</th><th>ID</th><th>Category</th><th>Section</th><th>Text (AR / EN / UR)</th><th>Image Path</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="islamicTable"></tbody>
+      </table>
+    </div>
+
+    <!-- 5. Manage User Data & Progress -->
+    <div id="usersTab" class="card hidden">
+      <h2>Manage User Data, Progress &amp; Stars Rules</h2>
+      <div class="grid-3">
+        <div><label>Config Version</label><input id="cfgVersion" value="1.0.0" /></div>
+        <div><label>Stars per Lesson Complete</label><input id="cfgLessonStars" type="number" value="10" /></div>
+        <div><label>Stars per Quiz Correct</label><input id="cfgQuizStars" type="number" value="5" /></div>
+        <div><label>Daily Screen Cap (Minutes)</label><input id="cfgDailyCap" type="number" value="45" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveRewards()">Update Stars &amp; Progress Rules</button>
+      </div>
+
+      <h3 style="margin-top:20px; color:var(--primary); font-size:15px;">Learner Progress Records</h3>
+      <div class="grid-3">
+        <div><label>Learner / Child Name</label><input id="progName" placeholder="e.g. Ansa" /></div>
+        <div><label>Age Group</label><input id="progAge" placeholder="3-4 Years" /></div>
+        <div><label>Earned Stars</label><input id="progStars" type="number" value="0" /></div>
+        <div><label>Completed Lessons</label><input id="progLessons" type="number" value="0" /></div>
+        <div><label>Last Active Module</label><input id="progModule" placeholder="english_abc" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn-primary" onclick="saveProgressRecord()">Save / Update Learner Progress</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Learner</th><th>Age</th><th>Stars</th><th>Lessons</th><th>Last Module</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="progressTable"></tbody>
+      </table>
+    </div>
+
+    <!-- 6. Feedback Inbox -->
+    <div id="feedbackTab" class="card hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h2 style="margin-bottom:4px;">Feedback Inbox</h2>
+          <p style="font-size:13px; color:var(--muted); margin:0;">Live feedbacks from Firestore (<code>feedbacks</code>) across devices.</p>
+        </div>
+        <button class="btn-light btn-sm" onclick="loadFirestoreFeedbacks()">Refresh Inbox</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>User / Child</th><th>Rating</th><th>Category</th><th>Message</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="feedbackTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Saved!</div>
+  <script src="admin.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      getDocs,
+      doc,
+      updateDoc,
+      deleteDoc
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAdZHamu4XI7FFhFvyIA7voP9gZNhCIvc4",
+      projectId: "kids-learning-app-ba74a",
+      storageBucket: "kids-learning-app-ba74a.firebasestorage.app",
+      messagingSenderId: "462293978355",
+      appId: "1:462293978355:android:f9f74630b2cce8641bfb86"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatFeedbackDate(data) {
+      if (data.createdAt && typeof data.createdAt.toDate === "function") {
+        return data.createdAt.toDate().toLocaleString();
+      }
+      if (data.createdAtLocal) {
+        const parsed = new Date(data.createdAtLocal);
+        if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleString();
+      }
+      return "—";
+    }
+
+    window.loadFirestoreFeedbacks = async function loadFirestoreFeedbacks() {
+      const tbody = document.getElementById("feedbackTable");
+      if (!tbody) return;
+
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">Loading feedbacks from Firestore...</td></tr>`;
+
+      try {
+        const snap = await getDocs(collection(db, "feedbacks"));
+        const docs = [];
+        snap.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+
+        docs.sort((a, b) => {
+          const tA = a.createdAt?.toMillis?.() ?? Date.parse(a.createdAtLocal || 0) ?? 0;
+          const tB = b.createdAt?.toMillis?.() ?? Date.parse(b.createdAtLocal || 0) ?? 0;
+          return tB - tA;
+        });
+
+        if (docs.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" style="color:var(--muted);">No feedbacks found in Firestore yet.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = docs.map((item) => {
+          const stars = "★".repeat(Math.max(1, Math.min(5, Number(item.rating) || 0)));
+          const isResolved = item.status === "resolved";
+          const sender = [item.childName, item.userEmail].filter(Boolean).join(" • ") || "Anonymous";
+          return `
+            <tr>
+              <td>${escapeHtml(formatFeedbackDate(item))}</td>
+              <td>${escapeHtml(sender)}</td>
+              <td>${escapeHtml(stars)} (${escapeHtml(item.rating ?? "")})</td>
+              <td><span class="badge">${escapeHtml(item.category || "General")}</span></td>
+              <td>${escapeHtml(item.message || "")}</td>
+              <td><span class="badge ${isResolved ? "badge-resolved" : ""}">${isResolved ? "Resolved" : "New"}</span></td>
+              <td>
+                <div class="action-group">
+                  <button class="btn-primary btn-sm" onclick="markFeedbackResolved('${escapeHtml(item.id)}')">Resolve</button>
+                  <button class="btn-danger btn-sm" onclick="deleteFeedbackItem('${escapeHtml(item.id)}')">Delete</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error("Failed to load feedbacks:", err);
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger);">Error loading feedbacks: ${escapeHtml(err.message || err)}</td></tr>`;
+      }
+    };
+
+    window.markFeedbackResolved = async function markFeedbackResolved(docId) {
+      try {
+        await updateDoc(doc(db, "feedbacks", docId), { status: "resolved" });
+        await window.loadFirestoreFeedbacks();
+      } catch (err) {
+        console.error("Failed to resolve feedback:", err);
+        alert("Could not mark resolved: " + (err.message || err));
+      }
+    };
+
+    window.deleteFeedbackItem = async function deleteFeedbackItem(docId) {
+      try {
+        await deleteDoc(doc(db, "feedbacks", docId));
+        await window.loadFirestoreFeedbacks();
+      } catch (err) {
+        console.error("Failed to delete feedback:", err);
+        alert("Could not delete feedback: " + (err.message || err));
+      }
+    };
+
+    const feedbackTabBtn = document.querySelector("button[onclick*=\"feedbackTab\"]");
+    if (feedbackTabBtn) {
+      feedbackTabBtn.addEventListener("click", () => {
+        setTimeout(() => window.loadFirestoreFeedbacks(), 50);
+      });
+    }
+
+    window.loadFirestoreFeedbacks();
+  </script>
+</body>
+</html>
+
+

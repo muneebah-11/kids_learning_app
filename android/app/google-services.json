@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "462293978355",
+    "project_id": "kids-learning-app-ba74a",
+    "storage_bucket": "kids-learning-app-ba74a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:462293978355:android:f9f74630b2cce8641bfb86",
+        "android_client_info": {
+          "package_name": "com.kidslearning.app.kids_learning_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdZHamu4XI7FFhFvyIA7voP9gZNhCIvc4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

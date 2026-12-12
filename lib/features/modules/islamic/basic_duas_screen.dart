@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
 
 class DuaModel {
@@ -53,11 +55,12 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   String? currentlyPlayingId;
   double audioProgress = 0.0;
   Timer? audioTimer;
+  bool _cancelSpeechRequested = false;
 
   final Set<String> claimedRewards = {};
-  late AudioPlayer audioPlayer;
+  late FlutterTts flutterTts;
 
-  final List<DuaModel> pgDuas = const [
+  final List<DuaModel> _basePgDuas = const [
     DuaModel(
       id: 'pg_1',
       grade: 'pg',
@@ -135,7 +138,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     ),
   ];
 
-  final List<DuaModel> kgDuas = const [
+  final List<DuaModel> _baseKgDuas = const [
     DuaModel(
       id: 'kg_1',
       grade: 'kg',
@@ -224,11 +227,144 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     ),
   ];
 
+  List<DuaModel> pgDuas = [];
+  List<DuaModel> kgDuas = [];
+
   @override
   void initState() {
     super.initState();
-    audioPlayer = AudioPlayer();
+    pgDuas = List<DuaModel>.from(_basePgDuas);
+    kgDuas = List<DuaModel>.from(_baseKgDuas);
+    flutterTts = FlutterTts();
+    _initTts();
     _loadChildAndStars();
+    _loadDynamicDuasFromJson();
+  }
+
+  Future<void> _initTts() async {
+    try {
+      await flutterTts.awaitSpeakCompletion(true);
+      await flutterTts.setSpeechRate(0.36);
+      await flutterTts.setPitch(1.02);
+      await flutterTts.setVolume(1.0);
+    } catch (e) {
+      debugPrint('TTS init error: $e');
+    }
+  }
+
+  String _normalizeImagePath(dynamic rawPath, String fallbackPath) {
+    String val = (rawPath ?? '').toString().trim();
+    val = val.replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) return fallbackPath;
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  String _resolveGradeFromSectionAndGrade(dynamic sectionRaw, dynamic gradeRaw) {
+    final String sec = (sectionRaw ?? '').toString().trim().toLowerCase();
+    final String grd = (gradeRaw ?? '').toString().trim().toLowerCase();
+    if (sec == '4-5' ||
+        sec.contains('4-5') ||
+        sec.contains('4 to 5') ||
+        grd == 'kg' ||
+        grd.contains('kinder')) {
+      return 'kg';
+    }
+    return 'pg';
+  }
+
+  Future<void> _loadDynamicDuasFromJson() async {
+    try {
+      final String rawJson =
+          await rootBundle.loadString('assets/islamic_content.json');
+      final Map<String, dynamic> decoded = json.decode(rawJson);
+      final List<dynamic> rawItems =
+          decoded['islamicItems'] is List ? decoded['islamicItems'] : [];
+
+      final List<DuaModel> dynamicPg = [];
+      final List<DuaModel> dynamicKg = [];
+
+      for (int i = 0; i < rawItems.length; i++) {
+        final item = rawItems[i];
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+
+        final String cat =
+            (map['category'] ?? '').toString().trim().toLowerCase();
+        final bool isDuaCategory =
+            cat == 'basic duas' || cat == 'dua' || cat == 'duas';
+        if (!isDuaCategory) continue;
+
+        final String resolvedGrade =
+            _resolveGradeFromSectionAndGrade(map['section'], map['grade']);
+
+        final String id = (map['id'] ?? 'json_dua_$i').toString().trim();
+        final String arabic = (map['arabic'] ?? '').toString().trim();
+        final String titleEn = (map['titleEn'] ??
+                map['title'] ??
+                (id.isNotEmpty ? id.replaceAll('_', ' ') : 'Basic Dua'))
+            .toString()
+            .trim();
+        final String titleUr =
+            (map['titleUr'] ?? titleEn).toString().trim();
+        final String transEn =
+            (map['translationEn'] ?? map['meaningEn'] ?? titleEn)
+                .toString()
+                .trim();
+        final String transUr =
+            (map['translationUr'] ?? map['meaningUr'] ?? titleUr)
+                .toString()
+                .trim();
+        final String instEn = (map['instructionEn'] ??
+                'Listen carefully and recite slowly with barakah.')
+            .toString()
+            .trim();
+        final String instUr = (map['instructionUr'] ??
+                'آرام سے سنیں اور برکت کے ساتھ یہ دعا دہرائیں۔')
+            .toString()
+            .trim();
+        final String img = _normalizeImagePath(
+          map['imagePath'] ?? map['image'] ?? map['assetImagePath'],
+          resolvedGrade == 'kg'
+              ? 'assets/images/kg_after_eating.png'
+              : 'assets/images/pg_eating.png',
+        );
+
+        if (arabic.isEmpty && titleEn.isEmpty) continue;
+
+        final dua = DuaModel(
+          id: 'json_$id',
+          grade: resolvedGrade,
+          titleEn: titleEn,
+          titleUr: titleUr,
+          categoryEn:
+              (map['subCategoryEn'] ?? 'Basic Duas').toString().trim(),
+          categoryUr:
+              (map['subCategoryUr'] ?? 'مسنون دعا').toString().trim(),
+          arabic: arabic.isEmpty ? titleEn : arabic,
+          translationEn: transEn,
+          translationUr: transUr,
+          instructionEn: instEn,
+          instructionUr: instUr,
+          imagePath: img,
+        );
+
+        if (resolvedGrade == 'kg') {
+          dynamicKg.add(dua);
+        } else {
+          dynamicPg.add(dua);
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        pgDuas = [..._basePgDuas, ...dynamicPg];
+        kgDuas = [..._baseKgDuas, ...dynamicKg];
+      });
+    } catch (e) {
+      debugPrint('BasicDuas JSON load error: $e');
+    }
   }
 
   @override
@@ -302,7 +438,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
   @override
   void dispose() {
-    audioPlayer.dispose();
+    _cancelSpeechRequested = true;
+    flutterTts.stop();
     audioTimer?.cancel();
     super.dispose();
   }
@@ -342,10 +479,67 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     );
   }
 
+  List<String> _splitIntoPauses(String text) {
+    final parts = text
+        .split(RegExp(r'[•\n،,.؟!۔]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? [text.trim()] : parts;
+  }
+
+  Future<void> _speakSlowlyWithPauses(String duaId, String text) async {
+    final segments = _splitIntoPauses(text);
+    final int totalSegments = segments.length;
+
+    try {
+      await flutterTts.setLanguage('ar-SA');
+      await flutterTts.setSpeechRate(0.36);
+      await flutterTts.setPitch(1.02);
+      await flutterTts.setVolume(1.0);
+    } catch (_) {}
+
+    for (int i = 0; i < totalSegments; i++) {
+      if (_cancelSpeechRequested || !mounted || currentlyPlayingId != duaId) {
+        return;
+      }
+      try {
+        await flutterTts.speak(segments[i]);
+      } catch (e) {
+        debugPrint('TTS speak error: $e');
+      }
+
+      if (_cancelSpeechRequested || !mounted || currentlyPlayingId != duaId) {
+        return;
+      }
+
+      setState(() {
+        audioProgress = ((i + 1) / totalSegments).clamp(0.0, 0.95);
+      });
+
+      if (i < totalSegments - 1) {
+        await Future.delayed(const Duration(milliseconds: 650));
+      }
+    }
+
+    if (!_cancelSpeechRequested && mounted && currentlyPlayingId == duaId) {
+      setState(() {
+        audioProgress = 1.0;
+      });
+      await Future.delayed(const Duration(milliseconds: 250));
+      if (!mounted) return;
+      setState(() {
+        currentlyPlayingId = null;
+        audioProgress = 0.0;
+      });
+    }
+  }
+
   Future<void> _toggleAudioPlay(DuaModel dua) async {
     if (currentlyPlayingId == dua.id) {
+      _cancelSpeechRequested = true;
       audioTimer?.cancel();
-      await audioPlayer.stop();
+      await flutterTts.stop();
       if (!mounted) return;
       setState(() {
         currentlyPlayingId = null;
@@ -354,40 +548,18 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
       return;
     }
 
+    _cancelSpeechRequested = true;
     audioTimer?.cancel();
-    await audioPlayer.stop();
+    await flutterTts.stop();
+    _cancelSpeechRequested = false;
+
     if (!mounted) return;
     setState(() {
       currentlyPlayingId = dua.id;
-      audioProgress = 0.0;
+      audioProgress = 0.05;
     });
 
-    try {
-      await audioPlayer.play(AssetSource('audio/${dua.id}.mp3'));
-    } catch (e) {
-      debugPrint('Audio playback error: $e');
-    }
-
-    int ticks = 0;
-    const totalTicks = 40;
-    audioTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      ticks++;
-      setState(() {
-        audioProgress = (ticks / totalTicks).clamp(0.0, 1.0);
-      });
-
-      if (ticks >= totalTicks) {
-        timer.cancel();
-        setState(() {
-          currentlyPlayingId = null;
-          audioProgress = 0.0;
-        });
-      }
-    });
+    await _speakSlowlyWithPauses(dua.id, dua.arabic);
   }
 
   Future<void> _claimReward(DuaModel dua) async {
@@ -720,8 +892,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                                     ? 'آپ کا سیکشن'
                                                     : 'Your Section')
                                                 : (isUr
-                                                    ? 'صرف مطالعہ'
-                                                    : 'Read Only Stars'),
+                                                    ? 'دوسرا سیکشن'
+                                                    : 'Other Section'),
                                             style: const TextStyle(
                                                 fontFamily: 'Rubik',
                                                 fontSize: 9,
@@ -733,13 +905,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      isMatchingChildGrade
-                                          ? (isUr
-                                              ? 'دعا کی تلاوت سننے کے لیے سنیں دبائیں، اور اپنے سیکشن کے ستارے کمانے کے لیے پڑھیں اور کمائیں پر ٹیپ کریں!'
-                                              : 'Tap Listen to hear the soothing melody, or tap Recite & Earn to collect golden stars for your section!')
-                                          : (isUr
-                                              ? 'یہ دوسرے گریڈ کی دعائیں ہیں؛ آپ دعا سن اور پڑھ سکتے ہیں، لیکن اسٹارز صرف آپ کے اپنے گریڈ میں ملیں گے۔'
-                                              : 'Viewing another grade\'s duas; you can listen and read, but stars are only earned in your own grade.'),
+                                      isUr
+                                          ? 'دعا کی تلاوت سننے کے لیے سنیں دبائیں، اور اپنے سیکشن کے ستارے کمانے کے لیے پڑھیں اور کمائیں پر ٹیپ کریں!'
+                                          : 'Tap Listen to hear the soothing melody, or tap Recite & Earn to collect golden stars for your section!',
                                       style: const TextStyle(
                                           fontFamily: 'Nunito Sans',
                                           fontSize: 11,
@@ -763,12 +931,15 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                             children: [
                               Expanded(
                                 child: InkWell(
-                                  onTap: () {
+                                  onTap: () async {
+                                    _cancelSpeechRequested = true;
+                                    audioTimer?.cancel();
+                                    await flutterTts.stop();
+                                    if (!mounted) return;
                                     setState(() {
                                       currentGrade = 'pg';
                                       currentlyPlayingId = null;
-                                      audioTimer?.cancel();
-                                      audioPlayer.stop();
+                                      audioProgress = 0.0;
                                     });
                                   },
                                   child: Container(
@@ -805,8 +976,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                         ),
                                         Text(
                                           isUr
-                                              ? '۵ بنیادی دعائیں'
-                                              : '5 Foundations',
+                                              ? '${pgDuas.length} دعائیں'
+                                              : '${pgDuas.length} Duas',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 9,
@@ -823,12 +994,15 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                               ),
                               Expanded(
                                 child: InkWell(
-                                  onTap: () {
+                                  onTap: () async {
+                                    _cancelSpeechRequested = true;
+                                    audioTimer?.cancel();
+                                    await flutterTts.stop();
+                                    if (!mounted) return;
                                     setState(() {
                                       currentGrade = 'kg';
                                       currentlyPlayingId = null;
-                                      audioTimer?.cancel();
-                                      audioPlayer.stop();
+                                      audioProgress = 0.0;
                                     });
                                   },
                                   child: Container(
@@ -865,8 +1039,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                         ),
                                         Text(
                                           isUr
-                                              ? '۵ مشقی دعائیں'
-                                              : '5 Practice Duas',
+                                              ? '${kgDuas.length} دعائیں'
+                                              : '${kgDuas.length} Duas',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 9,
@@ -941,9 +1115,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                         decoration: BoxDecoration(
                                           color: isClaimed
                                               ? const Color(0xFF73FDA3)
-                                              : canEarnHere
-                                                  ? const Color(0xFFF0EEE8)
-                                                  : const Color(0xFFEAE8E2),
+                                              : const Color(0xFFF0EEE8),
                                           borderRadius:
                                               BorderRadius.circular(12),
                                         ),
@@ -952,15 +1124,11 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                             Icon(
                                               isClaimed
                                                   ? Icons.check_circle
-                                                  : canEarnHere
-                                                      ? Icons.star
-                                                      : Icons.lock_outline,
+                                                  : Icons.star,
                                               size: 14,
                                               color: isClaimed
                                                   ? const Color(0xFF00210D)
-                                                  : canEarnHere
-                                                      ? const Color(0xFFFFAA1D)
-                                                      : const Color(0xFF6E7980),
+                                                  : const Color(0xFFFFAA1D),
                                             ),
                                             const SizedBox(width: 4),
                                             Text(
@@ -968,11 +1136,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                                   ? (isUr
                                                       ? 'مکمل'
                                                       : 'Completed')
-                                                  : canEarnHere
-                                                      ? '+1 Star'
-                                                      : (isUr
-                                                          ? 'دیگر سیکشن'
-                                                          : 'Other Grade'),
+                                                  : '+1 Star',
                                               style: TextStyle(
                                                 fontFamily: 'Rubik',
                                                 fontSize: 10,
@@ -1134,14 +1298,10 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor: isClaimed
                                                   ? const Color(0xFFE4E2DD)
-                                                  : canEarnHere
-                                                      ? const Color(0xFFFFAA1D)
-                                                      : const Color(0xFFEAE8E2),
+                                                  : const Color(0xFFFFAA1D),
                                               foregroundColor: isClaimed
                                                   ? const Color(0xFF6E7980)
-                                                  : canEarnHere
-                                                      ? const Color(0xFF2A1800)
-                                                      : const Color(0xFF6E7980),
+                                                  : const Color(0xFF2A1800),
                                               elevation: isClaimed ? 0 : 2,
                                               shape: RoundedRectangleBorder(
                                                   borderRadius:
@@ -1152,11 +1312,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                                 ? null
                                                 : () => _claimReward(dua),
                                             icon: Icon(
-                                                canEarnHere
-                                                    ? Icons.stars
-                                                    : Icons.info_outline,
+                                                Icons.stars,
                                                 size: 20,
-                                                color: isClaimed || !canEarnHere
+                                                color: isClaimed
                                                     ? const Color(0xFF6E7980)
                                                     : const Color(0xFF2A1800)),
                                             label: Text(
@@ -1164,13 +1322,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                                   ? (isUr
                                                       ? 'حاصل شدہ'
                                                       : 'Earned')
-                                                  : canEarnHere
-                                                      ? (isUr
-                                                          ? 'پڑھیں اور کمائیں'
-                                                          : 'Recite & Earn')
-                                                      : (isUr
-                                                          ? 'صرف مطالعہ'
-                                                          : 'Read Only'),
+                                                  : (isUr
+                                                      ? 'پڑھیں اور کمائیں'
+                                                      : 'Recite & Earn'),
                                               style: const TextStyle(
                                                   fontFamily: 'Rubik',
                                                   fontSize: 12,

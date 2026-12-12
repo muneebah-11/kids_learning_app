@@ -1,0 +1,48 @@
+{
+  "version": "1.0.0",
+  "lastUpdated": "2026-12-11",
+  "rewards": {
+    "lessonCompleteStars": 10,
+    "quizCorrectStars": 5,
+    "dailyGoalMinutes": 45
+  },
+  "modules": [
+    {
+      "id": "body_parts",
+      "titleEn": "Body Parts",
+      "titleUr": "جسم کے حصے",
+      "promptEn": "Tap the Nose!",
+      "promptUr": "ناک کو چھوئیں!",
+      "enabled": true,
+      "order": 1
+    },
+    {
+      "id": "urdu_haroof",
+      "titleEn": "Urdu Haroof",
+      "titleUr": "اردو حروف",
+      "promptEn": "Listen and trace the letter",
+      "promptUr": "حرف سنیں اور لکھیں",
+      "enabled": true,
+      "order": 2
+    },
+    {
+      "id": "counting",
+      "titleEn": "Counting",
+      "titleUr": "گنتی",
+      "promptEn": "Count the stars!",
+      "promptUr": "ستارے گنیں!",
+      "enabled": true,
+      "order": 3
+    }
+  ],
+  "quizItems": [
+    {
+      "id": "q1",
+      "moduleId": "body_parts",
+      "questionEn": "Which part helps us see?",
+      "questionUr": "ہم کس حصے سے دیکھتے ہیں؟",
+      "correctAnswer": "Eyes",
+      "options": ["Eyes", "Ears", "Hands"]
+    }
+  ]
+}

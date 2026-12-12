@@ -35,6 +35,65 @@ class SurahModel {
     required this.assetImagePath,
     required this.stage,
   });
+
+  factory SurahModel.fromMap(Map<String, dynamic> map) {
+    final rawStage =
+        (map['stage'] ?? map['section_grade'] ?? map['grade'] ?? 'pg')
+            .toString()
+            .trim()
+            .toLowerCase();
+    final normalizedStage =
+        (rawStage.contains('kg') || rawStage.contains('kinder')) ? 'kg' : 'pg';
+
+    final titleEn = (map['title_en'] ?? map['titleEn'] ?? map['title'] ?? '')
+        .toString();
+    final titleUr = (map['title_ur'] ?? map['titleUr'] ?? titleEn).toString();
+    final subEn = (map['sub_en'] ?? map['subEn'] ?? map['subtitle_en'] ?? '')
+        .toString();
+    final subUr = (map['sub_ur'] ?? map['subUr'] ?? map['subtitle_ur'] ?? subEn)
+        .toString();
+
+    final versesCount = map['verses_count'] ?? map['versesCount'];
+    final versesTag = (map['verses_tag'] ??
+            map['versesTag'] ??
+            (versesCount != null ? '🌟 $versesCount Verses' : '🌟 Short Surah'))
+        .toString();
+
+    return SurahModel(
+      id: (map['id'] as int?) ?? int.tryParse('${map['id'] ?? ''}') ?? 0,
+      titleEn: titleEn,
+      titleUr: titleUr,
+      subEn: subEn,
+      subUr: subUr,
+      versesTag: versesTag,
+      arabic: (map['arabic'] ?? map['arabic_text'] ?? '').toString(),
+      transEn: (map['trans_en'] ??
+              map['transEn'] ??
+              map['translation_en'] ??
+              '')
+          .toString(),
+      transUr: (map['trans_ur'] ??
+              map['transUr'] ??
+              map['translation_ur'] ??
+              '')
+          .toString(),
+      audioSeconds: (map['audio_seconds'] as int?) ??
+          (map['audioSeconds'] as int?) ??
+          30,
+      audioTag: (map['audio_tag'] ?? map['audioTag'] ?? 'Audio Recitation')
+          .toString(),
+      rewardStars: (map['reward_stars'] as int?) ??
+          (map['rewardStars'] as int?) ??
+          1,
+      assetImagePath: (map['asset_image_path'] ??
+              map['assetImagePath'] ??
+              (normalizedStage == 'kg'
+                  ? 'assets/images/surah_icon_1.png'
+                  : 'assets/images/surah_icon_2.png'))
+          .toString(),
+      stage: normalizedStage,
+    );
+  }
 }
 
 class ShortSurahsScreen extends StatefulWidget {
@@ -62,13 +121,18 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
   int? currentlyPlayingId;
   int currentAudioProgressMs = 0;
+  int currentVerseIndex = 0;
+  int totalVersesCount = 0;
   Timer? audioTimer;
+  int _playbackSessionId = 0;
+  Completer<void>? _currentVerseCompleter;
 
   final Set<int> completedSurahs = {};
   late FlutterTts flutterTts;
+  List<SurahModel> activeSurahsSource = [];
 
-  // PG aur KG ki updated surahs list
-  final List<SurahModel> surahsList = const [
+  // Default fallback PG aur KG surahs list
+  static const List<SurahModel> defaultSurahsList = [
     // --- PLAY GROUP (PG) ---
     SurahModel(
       id: 1,
@@ -84,7 +148,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ سب تعریفیں اللہ کے لیے ہیں..."',
       audioSeconds: 45,
-      audioTag: 'Clear Qari Audio',
+      audioTag: 'Verse-by-Verse Pace',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_1.png',
       stage: 'pg',
@@ -103,7 +167,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ کہہ دیجیے کہ وہ اللہ ایک ہے۔"',
       audioSeconds: 30,
-      audioTag: 'Kid-Friendly Speed',
+      audioTag: 'Slow & Clear Kids Pace',
       rewardStars: 1,
       assetImagePath: 'assets/images/surah_icon_2.png',
       stage: 'pg',
@@ -122,7 +186,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ بے شک ہم نے آپ کو کوثر عطا فرمائی۔"',
       audioSeconds: 25,
-      audioTag: 'Short & Sweet',
+      audioTag: 'Short & Clear Pace',
       rewardStars: 1,
       assetImagePath: 'assets/images/surah_icon_3.png',
       stage: 'pg',
@@ -143,7 +207,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ رحمٰن نے۔ قرآن سکھایا۔ انسان کو پیدا کیا۔"',
       audioSeconds: 40,
-      audioTag: 'Peaceful Recitation',
+      audioTag: 'Calm Verse Pauses',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_1.png',
       stage: 'kg',
@@ -162,7 +226,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ اللہ اور اس کے رسول کی طرف سے بیزاری ہے..."',
       audioSeconds: 35,
-      audioTag: 'Reflection',
+      audioTag: 'Measured Recitation',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_2.png',
       stage: 'kg',
@@ -181,7 +245,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       transUr:
           '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ الف لام را۔ یہ روشن کتاب کی آیتیں ہیں۔"',
       audioSeconds: 38,
-      audioTag: 'Story & Wisdom',
+      audioTag: 'Calm Verse Pauses',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_3.png',
       stage: 'kg',
@@ -192,6 +256,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   void initState() {
     super.initState();
     totalStars = widget.initialStars;
+    activeSurahsSource = List<SurahModel>.from(defaultSurahsList);
     _initTts();
     _loadChildAndProgress();
   }
@@ -200,6 +265,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   void didUpdateWidget(covariant ShortSurahsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.childId != widget.childId) {
+      _stopPlayback();
       completedSurahs.clear();
       _loadChildAndProgress();
     }
@@ -209,12 +275,77 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     flutterTts = FlutterTts();
     try {
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.4);
+      await flutterTts.setSpeechRate(0.32);
       await flutterTts.setVolume(1.0);
-      await flutterTts.setPitch(1.0);
+      await flutterTts.setPitch(0.96);
+      await flutterTts.awaitSpeakCompletion(true);
+
+      flutterTts.setCompletionHandler(() {
+        final completer = _currentVerseCompleter;
+        if (completer != null && !completer.isCompleted) {
+          completer.complete();
+        }
+      });
+
+      flutterTts.setCancelHandler(() {
+        final completer = _currentVerseCompleter;
+        if (completer != null && !completer.isCompleted) {
+          completer.complete();
+        }
+      });
+
+      flutterTts.setErrorHandler((_) {
+        final completer = _currentVerseCompleter;
+        if (completer != null && !completer.isCompleted) {
+          completer.complete();
+        }
+      });
     } catch (e) {
       debugPrint('ShortSurahs TTS init error: $e');
     }
+  }
+
+  List<String> _splitIntoVerses(String arabicText) {
+    final cleaned = arabicText.trim();
+    if (cleaned.isEmpty) return [];
+
+    // Pehle verse symbol '۝' ya line break par split karein
+    final rawParts = cleaned.split(RegExp(r'(?:۝|\r?\n)+'));
+    final verses = <String>[];
+
+    for (final part in rawParts) {
+      final item = part.trim();
+      if (item.isNotEmpty) {
+        verses.add(item);
+      }
+    }
+
+    if (verses.isNotEmpty) return verses;
+    return [cleaned];
+  }
+
+  Future<void> _stopPlayback() async {
+    _playbackSessionId++;
+    audioTimer?.cancel();
+    audioTimer = null;
+
+    final completer = _currentVerseCompleter;
+    _currentVerseCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+
+    try {
+      await flutterTts.stop();
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      currentlyPlayingId = null;
+      currentAudioProgressMs = 0;
+      currentVerseIndex = 0;
+      totalVersesCount = 0;
+    });
   }
 
   String _inferGradeFromChild(ChildProfile? child) {
@@ -238,9 +369,49 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     return 'pg';
   }
 
+  Future<void> _loadDynamicSurahsFromDb() async {
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%islamic%' OR name LIKE '%surah%' OR name LIKE '%content%')",
+      );
+
+      final List<SurahModel> loaded = [];
+      for (final t in tables) {
+        final tableName = t['name']?.toString() ?? '';
+        if (tableName.isEmpty) continue;
+
+        final rows = await db.query(tableName);
+        for (final row in rows) {
+          final category =
+              (row['category'] ?? row['module'] ?? row['type'] ?? '')
+                  .toString()
+                  .toLowerCase();
+          if (category.contains('surah') || tableName.contains('surah')) {
+            final model = SurahModel.fromMap(row);
+            if (model.titleEn.isNotEmpty && model.arabic.isNotEmpty) {
+              loaded.add(model);
+            }
+          }
+        }
+        if (loaded.isNotEmpty) break;
+      }
+
+      if (loaded.isNotEmpty && mounted) {
+        setState(() {
+          activeSurahsSource = loaded;
+        });
+      }
+    } catch (e) {
+      debugPrint('ShortSurahs dynamic load fallback: $e');
+    }
+  }
+
   Future<void> _loadChildAndProgress() async {
     try {
       await DatabaseHelper.instance.database;
+      await _loadDynamicSurahsFromDb();
+
       final int childId = await DatabaseHelper.instance
           .resolveTargetChildId(widget.childId);
 
@@ -276,6 +447,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
   @override
   void dispose() {
+    _playbackSessionId++;
     audioTimer?.cancel();
     flutterTts.stop();
     super.dispose();
@@ -314,54 +486,105 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
   Future<void> _toggleAudioPlay(SurahModel surah) async {
     if (currentlyPlayingId == surah.id) {
-      audioTimer?.cancel();
-      try {
-        await flutterTts.stop();
-      } catch (_) {}
-      setState(() {
-        currentlyPlayingId = null;
-        currentAudioProgressMs = 0;
-      });
+      await _stopPlayback();
       return;
     }
 
-    audioTimer?.cancel();
-    try {
-      await flutterTts.stop();
-      await flutterTts.setLanguage("ar-SA");
-      await flutterTts.speak(surah.arabic);
-    } catch (e) {
-      debugPrint('ShortSurahs speak error: $e');
-    }
+    await _stopPlayback();
+    final int sessionId = _playbackSessionId;
+    final List<String> verses = _splitIntoVerses(surah.arabic);
+    if (verses.isEmpty) return;
 
+    final int totalDurationMs = surah.audioSeconds * 1000;
+    const int intervalStep = 200;
+
+    if (!mounted) return;
     setState(() {
       currentlyPlayingId = surah.id;
       currentAudioProgressMs = 0;
+      currentVerseIndex = 1;
+      totalVersesCount = verses.length;
     });
-
-    final totalDurationMs = surah.audioSeconds * 1000;
-    const intervalStep = 200;
 
     audioTimer =
         Timer.periodic(const Duration(milliseconds: intervalStep), (timer) {
-      if (!mounted) {
+      if (!mounted || sessionId != _playbackSessionId) {
         timer.cancel();
         return;
       }
       setState(() {
-        currentAudioProgressMs += intervalStep;
-        if (currentAudioProgressMs >= totalDurationMs) {
-          timer.cancel();
-          currentlyPlayingId = null;
-          currentAudioProgressMs = 0;
-          _showToast(
-            isUrduLanguage
-                ? 'ماشاء اللہ! تلاوت مکمل ہو گئی۔ ⭐'
-                : 'MashaAllah! Recitation Completed! ⭐',
-          );
+        if (currentAudioProgressMs + intervalStep < totalDurationMs) {
+          currentAudioProgressMs += intervalStep;
         }
       });
     });
+
+    try {
+      await flutterTts.setLanguage("ar-SA");
+      await flutterTts.setSpeechRate(0.32);
+      await flutterTts.setPitch(0.96);
+    } catch (e) {
+      debugPrint('ShortSurahs TTS configure error: $e');
+    }
+
+    for (int i = 0; i < verses.length; i++) {
+      if (!mounted || sessionId != _playbackSessionId) break;
+
+      setState(() {
+        currentVerseIndex = i + 1;
+        currentAudioProgressMs =
+            ((i / verses.length) * totalDurationMs).round();
+      });
+
+      final completer = Completer<void>();
+      _currentVerseCompleter = completer;
+
+      try {
+        await flutterTts.speak(verses[i]);
+        await completer.future.timeout(
+          const Duration(seconds: 25),
+          onTimeout: () {},
+        );
+      } catch (e) {
+        debugPrint('ShortSurahs verse speak error: $e');
+      } finally {
+        if (_currentVerseCompleter == completer) {
+          _currentVerseCompleter = null;
+        }
+      }
+
+      if (!mounted || sessionId != _playbackSessionId) break;
+
+      // Har ayat ke baad thora pause taake talaffuz aur theharav clear rahay
+      if (i < verses.length - 1) {
+        await Future.delayed(const Duration(milliseconds: 750));
+      }
+    }
+
+    if (!mounted || sessionId != _playbackSessionId) return;
+
+    audioTimer?.cancel();
+    audioTimer = null;
+    setState(() {
+      currentAudioProgressMs = totalDurationMs;
+      currentlyPlayingId = null;
+      currentVerseIndex = 0;
+      totalVersesCount = 0;
+    });
+
+    Future.delayed(const Duration(milliseconds: 250), () {
+      if (mounted && sessionId == _playbackSessionId) {
+        setState(() {
+          currentAudioProgressMs = 0;
+        });
+      }
+    });
+
+    _showToast(
+      isUrduLanguage
+          ? 'ماشاء اللہ! تلاوت مکمل ہو گئی۔ ⭐'
+          : 'MashaAllah! Recitation Completed! ⭐',
+    );
   }
 
   Future<void> _awardStars(SurahModel surah) async {
@@ -394,7 +617,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       resolvedChildId = childId;
 
       final stageSurahs =
-          surahsList.where((s) => s.stage == surah.stage).length;
+          activeSurahsSource.where((s) => s.stage == surah.stage).length;
 
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
@@ -434,7 +657,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   @override
   Widget build(BuildContext context) {
     final List<SurahModel> activeSurahs =
-        surahsList.where((s) => s.stage == currentStage).toList();
+        activeSurahsSource.where((s) => s.stage == currentStage).toList();
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -456,9 +679,9 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () {
-                                audioTimer?.cancel();
-                                flutterTts.stop();
+                              onTap: () async {
+                                await _stopPlayback();
+                                if (!context.mounted) return;
                                 Navigator.of(context).pop();
                               },
                               child: Container(
@@ -594,7 +817,8 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                   ),
                                   const SizedBox(width: 12),
                                   Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         isUrduLanguage
@@ -657,12 +881,11 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                             children: [
                               Expanded(
                                 child: InkWell(
-                                  onTap: () {
+                                  onTap: () async {
+                                    await _stopPlayback();
+                                    if (!mounted) return;
                                     setState(() {
                                       currentStage = 'pg';
-                                      currentlyPlayingId = null;
-                                      audioTimer?.cancel();
-                                      flutterTts.stop();
                                     });
                                   },
                                   child: Container(
@@ -706,7 +929,8 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                             fontSize: 9,
                                             fontWeight: FontWeight.bold,
                                             color: currentStage == 'pg'
-                                                ? Colors.white.withValues(alpha: 0.85)
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.85)
                                                 : const Color(0xFF40484D),
                                           ),
                                         ),
@@ -717,12 +941,11 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                               ),
                               Expanded(
                                 child: InkWell(
-                                  onTap: () {
+                                  onTap: () async {
+                                    await _stopPlayback();
+                                    if (!mounted) return;
                                     setState(() {
                                       currentStage = 'kg';
-                                      currentlyPlayingId = null;
-                                      audioTimer?.cancel();
-                                      flutterTts.stop();
                                     });
                                   },
                                   child: Container(
@@ -850,7 +1073,9 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                surah.titleEn,
+                                                isUrduLanguage
+                                                    ? surah.titleUr
+                                                    : surah.titleEn,
                                                 style: const TextStyle(
                                                     fontFamily: 'Rubik',
                                                     fontSize: 16,
@@ -951,7 +1176,10 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                                     color: Color(0xFF004D68)),
                                                 const SizedBox(width: 4),
                                                 Text(
-                                                  '0:${elapsedSec < 10 ? '0' : ''}$elapsedSec / 0:${surah.audioSeconds}',
+                                                  isPlaying &&
+                                                          totalVersesCount > 0
+                                                      ? 'Ayat $currentVerseIndex/$totalVersesCount • 0:${elapsedSec < 10 ? '0' : ''}$elapsedSec'
+                                                      : '0:${elapsedSec < 10 ? '0' : ''}$elapsedSec / 0:${surah.audioSeconds}',
                                                   style: const TextStyle(
                                                       fontFamily: 'Rubik',
                                                       fontSize: 11,

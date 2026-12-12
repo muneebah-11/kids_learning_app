@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.kidslearning.app.kids_learning_app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

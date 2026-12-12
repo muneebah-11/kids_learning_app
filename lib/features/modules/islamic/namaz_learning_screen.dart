@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
 
 class NamazStepModel {
-  final int id;
+  final String id;
   final int num;
   final String titleEn;
   final String titleUr;
@@ -55,16 +58,18 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
   String displayLanguage = 'en'; // 'en' | 'ur'
   late int totalStars;
 
-  int? currentlyPlayingId;
+  String? currentlyPlayingId;
   int currentAudioProgressMs = 0;
   Timer? audioTimer;
+  bool _cancelSpeechRequested = false;
 
-  final Set<int> completedSteps = {};
+  final Set<String> completedSteps = {};
+  late FlutterTts flutterTts;
 
-  final List<NamazStepModel> namazStepsList = const [
+  final List<NamazStepModel> _baseNamazStepsList = const [
     // --- PLAY GROUP (PG: STEPS 1-3) ---
     NamazStepModel(
-      id: 1,
+      id: 'base_1',
       num: 1,
       titleEn: 'Niyat & Takbeer',
       titleUr: 'نیت اور تکبیر',
@@ -80,7 +85,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
       stage: 'pg',
     ),
     NamazStepModel(
-      id: 2,
+      id: 'base_2',
       num: 2,
       titleEn: 'Qiyam (Sana & Surah)',
       titleUr: 'قیام میں کھڑے ہونا (ثنا اور سورۃ)',
@@ -98,7 +103,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
       stage: 'pg',
     ),
     NamazStepModel(
-      id: 3,
+      id: 'base_3',
       num: 3,
       titleEn: 'Ruku',
       titleUr: 'رکوع میں جھکنا',
@@ -116,7 +121,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
 
     // --- KINDERGARTEN (KG: STEPS 4-6) ---
     NamazStepModel(
-      id: 4,
+      id: 'base_4',
       num: 4,
       titleEn: 'Sajdah',
       titleUr: 'سجدہ کرنا',
@@ -132,7 +137,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
       stage: 'kg',
     ),
     NamazStepModel(
-      id: 5,
+      id: 'base_5',
       num: 5,
       titleEn: 'Qaadah & Tashahhud',
       titleUr: 'قاعدہ اور تشہد (التحیات)',
@@ -148,7 +153,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
       stage: 'kg',
     ),
     NamazStepModel(
-      id: 6,
+      id: 'base_6',
       num: 6,
       titleEn: 'Salam',
       titleUr: 'سلام پھیرنا',
@@ -165,11 +170,146 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     ),
   ];
 
+  List<NamazStepModel> namazStepsList = [];
+
   @override
   void initState() {
     super.initState();
+    namazStepsList = List<NamazStepModel>.from(_baseNamazStepsList);
     totalStars = widget.initialStars;
+    flutterTts = FlutterTts();
+    _initTts();
     _loadChildAndProgress();
+    _loadDynamicNamazFromJson();
+  }
+
+  Future<void> _initTts() async {
+    try {
+      await flutterTts.awaitSpeakCompletion(true);
+      await flutterTts.setLanguage("ar-SA");
+      await flutterTts.setSpeechRate(0.36);
+      await flutterTts.setPitch(1.02);
+      await flutterTts.setVolume(1.0);
+    } catch (e) {
+      debugPrint('Namaz TTS init error: $e');
+    }
+  }
+
+  String _normalizeImagePath(dynamic rawPath, String fallbackPath) {
+    String val = (rawPath ?? '').toString().trim();
+    val = val.replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) return fallbackPath;
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  String _resolveStageFromSectionAndGrade(dynamic sectionRaw, dynamic gradeRaw) {
+    final String sec = (sectionRaw ?? '').toString().trim().toLowerCase();
+    final String grd = (gradeRaw ?? '').toString().trim().toLowerCase();
+    if (sec == '4-5' ||
+        sec.contains('4-5') ||
+        sec.contains('4 to 5') ||
+        grd == 'kg' ||
+        grd.contains('kinder')) {
+      return 'kg';
+    }
+    return 'pg';
+  }
+
+  Future<void> _loadDynamicNamazFromJson() async {
+    try {
+      final String rawJson =
+          await rootBundle.loadString('assets/islamic_content.json');
+      final Map<String, dynamic> decoded = json.decode(rawJson);
+      final List<dynamic> rawItems =
+          decoded['islamicItems'] is List ? decoded['islamicItems'] : [];
+
+      final List<NamazStepModel> dynamicItems = [];
+      int nextNum = _baseNamazStepsList.length + 1;
+
+      for (int i = 0; i < rawItems.length; i++) {
+        final item = rawItems[i];
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+
+        final String cat =
+            (map['category'] ?? '').toString().trim().toLowerCase();
+        final bool isNamazCategory = cat == 'namaz' ||
+            cat == 'salah' ||
+            cat == 'prayer' ||
+            cat.contains('namaz') ||
+            cat.contains('salah');
+        if (!isNamazCategory) continue;
+
+        final String resolvedStage = _resolveStageFromSectionAndGrade(
+          map['section'],
+          map['stage'] ?? map['grade'],
+        );
+
+        final String rawId = (map['id'] ?? 'json_namaz_$i').toString().trim();
+        final String arabic = (map['arabic'] ?? map['arabicText'] ?? '')
+            .toString()
+            .trim();
+        final String titleEn = (map['titleEn'] ??
+                map['title'] ??
+                (rawId.isNotEmpty ? rawId.replaceAll('_', ' ') : 'Namaz Step'))
+            .toString()
+            .trim();
+        final String titleUr = (map['titleUr'] ?? titleEn).toString().trim();
+        final String subtitle = (map['arabicSubtitle'] ??
+                map['transliteration'] ??
+                titleEn)
+            .toString()
+            .trim();
+        final String meaningEn = (map['meaningEn'] ??
+                map['translationEn'] ??
+                'Recite slowly with calm posture.')
+            .toString()
+            .trim();
+        final String meaningUr = (map['meaningUr'] ??
+                map['translationUr'] ??
+                'اطمینان اور سکون کے ساتھ یہ مرحلہ پڑھیں۔')
+            .toString()
+            .trim();
+        final int stars = int.tryParse((map['stars'] ?? '').toString()) ??
+            (resolvedStage == 'kg' ? 2 : 1);
+        final int durationSec =
+            int.tryParse((map['durationSec'] ?? '').toString()) ?? 15;
+        final String img = _normalizeImagePath(
+          map['imagePath'] ?? map['assetImagePath'] ?? map['image'],
+          resolvedStage == 'kg'
+              ? 'assets/images/namaz_step_4.png'
+              : 'assets/images/namaz_step_1.png',
+        );
+
+        if (arabic.isEmpty && titleEn.isEmpty) continue;
+
+        dynamicItems.add(
+          NamazStepModel(
+            id: 'json_$rawId',
+            num: nextNum++,
+            titleEn: titleEn,
+            titleUr: titleUr,
+            arabicText: arabic.isEmpty ? titleEn : arabic,
+            arabicSubtitle: subtitle,
+            meaningEn: meaningEn,
+            meaningUr: meaningUr,
+            rewardStars: stars > 0 ? stars : 1,
+            durationSec: durationSec > 0 ? durationSec : 15,
+            assetImagePath: img,
+            stage: resolvedStage,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        namazStepsList = [..._baseNamazStepsList, ...dynamicItems];
+      });
+    } catch (e) {
+      debugPrint('Namaz JSON load error: $e');
+    }
   }
 
   @override
@@ -240,7 +380,9 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
 
   @override
   void dispose() {
+    _cancelSpeechRequested = true;
     audioTimer?.cancel();
+    flutterTts.stop();
     super.dispose();
   }
 
@@ -265,17 +407,64 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     );
   }
 
-  void _toggleAudioPlay(NamazStepModel step) {
-    if (currentlyPlayingId == step.id) {
-      audioTimer?.cancel();
+  List<String> _splitIntoPauses(String text) {
+    final parts = text
+        .split(RegExp(r'[•\n،,.؟!۔؛…]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? [text.trim()] : parts;
+  }
+
+  Future<void> _stopAudioAndSpeech({bool resetState = true}) async {
+    _cancelSpeechRequested = true;
+    audioTimer?.cancel();
+    try {
+      await flutterTts.stop();
+    } catch (_) {}
+    if (resetState && mounted) {
       setState(() {
         currentlyPlayingId = null;
         currentAudioProgressMs = 0;
       });
+    }
+  }
+
+  Future<void> _speakSlowlyWithPauses(String stepId, String text) async {
+    final segments = _splitIntoPauses(text);
+    try {
+      await flutterTts.setLanguage("ar-SA");
+      await flutterTts.setSpeechRate(0.36);
+      await flutterTts.setPitch(1.02);
+      await flutterTts.setVolume(1.0);
+
+      for (int i = 0; i < segments.length; i++) {
+        if (_cancelSpeechRequested || !mounted || currentlyPlayingId != stepId) {
+          return;
+        }
+        await flutterTts.speak(segments[i]);
+        if (_cancelSpeechRequested || !mounted || currentlyPlayingId != stepId) {
+          return;
+        }
+        if (i < segments.length - 1) {
+          await Future.delayed(const Duration(milliseconds: 650));
+        }
+      }
+    } catch (e) {
+      debugPrint('Namaz TTS speak error: $e');
+    }
+  }
+
+  Future<void> _toggleAudioPlay(NamazStepModel step) async {
+    if (currentlyPlayingId == step.id) {
+      await _stopAudioAndSpeech(resetState: true);
       return;
     }
 
-    audioTimer?.cancel();
+    await _stopAudioAndSpeech(resetState: false);
+    _cancelSpeechRequested = false;
+
+    if (!mounted) return;
     setState(() {
       currentlyPlayingId = step.id;
       currentAudioProgressMs = 0;
@@ -286,7 +475,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
 
     audioTimer =
         Timer.periodic(const Duration(milliseconds: intervalStep), (timer) {
-      if (!mounted) {
+      if (!mounted || currentlyPlayingId != step.id) {
         timer.cancel();
         return;
       }
@@ -299,9 +488,21 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
         }
       });
     });
+
+    await _speakSlowlyWithPauses(step.id, step.arabicText);
+
+    if (!_cancelSpeechRequested && mounted && currentlyPlayingId == step.id) {
+      audioTimer?.cancel();
+      setState(() {
+        currentlyPlayingId = null;
+        currentAudioProgressMs = 0;
+      });
+    }
   }
 
   Future<void> _reciteEarnReward(NamazStepModel step) async {
+    await _stopAudioAndSpeech(resetState: true);
+
     if (!_canEarnInStage(step.stage)) {
       _showToast('MashaAllah! ${step.titleEn} completed!');
       return;
@@ -353,7 +554,8 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
       widget.onStarsSaved?.call(totalStars);
     }
 
-    _showToast('MashaAllah! +${step.rewardStars} ⭐ Earned for ${step.titleEn}!');
+    _showToast(
+        'MashaAllah! +${step.rewardStars} ⭐ Earned for ${step.titleEn}!');
   }
 
   @override
@@ -382,9 +584,11 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
-                              onTap: () {
-                                audioTimer?.cancel();
-                                Navigator.maybePop(context);
+                              onTap: () async {
+                                await _stopAudioAndSpeech(resetState: true);
+                                if (mounted) {
+                                  Navigator.maybePop(context);
+                                }
                               },
                               child: Container(
                                 width: 38,
@@ -553,11 +757,15 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                           children: [
                             Expanded(
                               child: InkWell(
-                                onTap: () => setState(() {
-                                  currentStage = 'pg';
-                                  currentlyPlayingId = null;
-                                  audioTimer?.cancel();
-                                }),
+                                onTap: () async {
+                                  await _stopAudioAndSpeech(resetState: false);
+                                  if (!mounted) return;
+                                  setState(() {
+                                    currentStage = 'pg';
+                                    currentlyPlayingId = null;
+                                    currentAudioProgressMs = 0;
+                                  });
+                                },
                                 child: Container(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 10),
@@ -569,7 +777,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '👶 Play Group (1-3)',
+                                    '👶 Play Group (3-4)',
                                     style: TextStyle(
                                         fontFamily: 'Rubik',
                                         fontSize: 11,
@@ -583,11 +791,15 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                             ),
                             Expanded(
                               child: InkWell(
-                                onTap: () => setState(() {
-                                  currentStage = 'kg';
-                                  currentlyPlayingId = null;
-                                  audioTimer?.cancel();
-                                }),
+                                onTap: () async {
+                                  await _stopAudioAndSpeech(resetState: false);
+                                  if (!mounted) return;
+                                  setState(() {
+                                    currentStage = 'kg';
+                                    currentlyPlayingId = null;
+                                    currentAudioProgressMs = 0;
+                                  });
+                                },
                                 child: Container(
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 10),
@@ -599,7 +811,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '🎒 Kindergarten (4-6)',
+                                    '🎒 Kindergarten (4-5)',
                                     style: TextStyle(
                                         fontFamily: 'Rubik',
                                         fontSize: 11,
@@ -684,7 +896,9 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              isUrdu ? step.titleUr : step.titleEn,
+                                              isUrdu
+                                                  ? step.titleUr
+                                                  : step.titleEn,
                                               style: const TextStyle(
                                                   fontFamily: 'Rubik',
                                                   fontSize: 15,
@@ -692,7 +906,9 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                                   color: Color(0xFF006689)),
                                             ),
                                             Text(
-                                              isUrdu ? step.titleEn : step.titleUr,
+                                              isUrdu
+                                                  ? step.titleEn
+                                                  : step.titleUr,
                                               style: const TextStyle(
                                                   fontFamily: 'Nunito Sans',
                                                   fontSize: 11,
