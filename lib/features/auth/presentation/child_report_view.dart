@@ -11,6 +11,7 @@ class ChildReportView extends StatefulWidget {
   final String activeAge;
   final String activeClass;
   final int? activeChildId;
+  final VoidCallback? onBackToHome;
 
   const ChildReportView({
     super.key,
@@ -19,6 +20,7 @@ class ChildReportView extends StatefulWidget {
     required this.activeAge,
     required this.activeClass,
     this.activeChildId,
+    this.onBackToHome,
   });
 
   @override
@@ -30,35 +32,28 @@ class _ChildReportViewState extends State<ChildReportView>
   Future<db_helper.ChildReportData>? _reportFuture;
   db_helper.ChildReportData? _latestReportData;
   int? _resolvedChildId;
+  late String _todayDate;
   late String _selectedDate;
-  List<String> _availableDates = <String>[];
+  List<String> _pastDates = <String>[];
   bool _isLoadingReport = true;
   bool _isExportingPdf = false;
-  bool _didInitialDepsLoad = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _selectedDate = db_helper.DatabaseHelper.todayDateKey();
-    _availableDates = <String>[_selectedDate];
-    _loadReport();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_didInitialDepsLoad) {
-      _didInitialDepsLoad = true;
-      return;
-    }
+    _todayDate = db_helper.DatabaseHelper.todayDateKey();
+    _selectedDate = _todayDate;
+    _pastDates = <String>[];
+    _reportFuture = _fetchReportForCurrentChild(_selectedDate);
     _loadReport();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      _loadReport();
+      _todayDate = db_helper.DatabaseHelper.todayDateKey();
+      _loadReport(targetDate: _selectedDate);
     }
   }
 
@@ -69,8 +64,9 @@ class _ChildReportViewState extends State<ChildReportView>
         oldWidget.activeName != widget.activeName ||
         oldWidget.activeAge != widget.activeAge ||
         oldWidget.activeClass != widget.activeClass) {
-      _selectedDate = db_helper.DatabaseHelper.todayDateKey();
-      _loadReport();
+      _todayDate = db_helper.DatabaseHelper.todayDateKey();
+      _selectedDate = _todayDate;
+      _loadReport(targetDate: _todayDate);
     }
   }
 
@@ -85,34 +81,54 @@ class _ChildReportViewState extends State<ChildReportView>
         .resolveTargetChildId(widget.activeChildId);
   }
 
+  Future<db_helper.ChildReportData> _fetchReportForCurrentChild(
+    String targetDate,
+  ) async {
+    final childId = await _resolveChildId();
+    return db_helper.DatabaseHelper.instance.getReportForChild(
+      childId,
+      date: targetDate,
+    );
+  }
+
   Future<void> _loadReport({String? targetDate}) async {
+    final currentToday = db_helper.DatabaseHelper.todayDateKey();
     final activeDate = (targetDate != null && targetDate.trim().isNotEmpty)
         ? targetDate.trim()
-        : _selectedDate;
+        : (_selectedDate.isNotEmpty ? _selectedDate : currentToday);
 
     if (mounted) {
       setState(() {
+        _todayDate = currentToday;
         _selectedDate = activeDate;
         _isLoadingReport = true;
       });
     }
 
-    final childId = await _resolveChildId();
-    List<String> dates = <String>[activeDate];
+    int childId = 1;
     try {
-      dates = await db_helper.DatabaseHelper.instance
-          .getAvailableProgressDates(childId);
-      if (!dates.contains(activeDate)) {
-        dates = <String>[activeDate, ...dates];
-      }
+      childId = await _resolveChildId();
     } catch (_) {
-      dates = <String>[activeDate];
+      childId = widget.activeChildId ?? 1;
     }
+
+    List<String> allDates = <String>[currentToday];
+    try {
+      final fetched = await db_helper.DatabaseHelper.instance
+          .getAvailableProgressDates(childId);
+      allDates = <String>{currentToday, activeDate, ...fetched}.toList();
+    } catch (_) {
+      allDates = <String>{currentToday, activeDate}.toList();
+    }
+
+    allDates.sort((a, b) => b.compareTo(a));
+    final pastOnly = allDates.where((d) => d != currentToday).toList();
 
     final future = db_helper.DatabaseHelper.instance.getReportForChild(
       childId,
       date: activeDate,
     );
+
     db_helper.ChildReportData? resolvedData;
     try {
       resolvedData = await future;
@@ -123,7 +139,8 @@ class _ChildReportViewState extends State<ChildReportView>
     if (!mounted) return;
     setState(() {
       _resolvedChildId = childId;
-      _availableDates = dates;
+      _todayDate = currentToday;
+      _pastDates = pastOnly;
       _reportFuture = future;
       if (resolvedData != null) {
         _latestReportData = resolvedData;
@@ -132,12 +149,14 @@ class _ChildReportViewState extends State<ChildReportView>
     });
   }
 
-  String _formatDateChipLabel(String dateStr) {
-    final today = db_helper.DatabaseHelper.todayDateKey();
-    if (dateStr == today) {
-      return widget.isUrdu ? 'آج ($dateStr)' : 'Today ($dateStr)';
+  void _handleBackPress() {
+    if (widget.onBackToHome != null) {
+      widget.onBackToHome!();
+      return;
     }
-    return dateStr;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   String _escapePdfText(String input) {
@@ -159,11 +178,11 @@ class _ChildReportViewState extends State<ChildReportView>
   }) {
     final subjects = <MapEntry<String, String>>[
       const MapEntry('english', 'English (Phonics, ABCs & Vocabulary)'),
-      const MapEntry('urdu_haroof', 'Urdu Haroof (Haroof-e-Tahaji & Sounds)'),
-      const MapEntry('counting', 'Counting (Numbers & Counting)'),
+      const MapEntry('urdu', 'Urdu Haroof (Haroof-e-Tahaji & Sounds)'),
+      const MapEntry('math', 'Counting (Numbers & Counting)'),
       const MapEntry('body_parts', 'Body Parts (Identifying Body Parts)'),
       const MapEntry('shapes_and_colors', 'Shapes and Colors (Recognition)'),
-      const MapEntry('islamic_learning', 'Islamic Learning (Duas, Manners & Basics)'),
+      const MapEntry('islamic', 'Islamic Learning (Duas, Manners & Basics)'),
       const MapEntry('moral_stories', 'Moral Stories (Stories with Moral Lessons)'),
     ];
 
@@ -329,6 +348,150 @@ class _ChildReportViewState extends State<ChildReportView>
     }
   }
 
+  db_helper.SubjectMasterySummary? _findSubjectSummary(
+    Map<String, db_helper.SubjectMasterySummary> bySubject,
+    List<String> keys,
+  ) {
+    for (final k in keys) {
+      final item = bySubject[k];
+      if (item != null) return item;
+    }
+    return null;
+  }
+
+  Widget _buildTopHeaderBar() {
+    final dropdownValue =
+        _pastDates.contains(_selectedDate) ? _selectedDate : null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Left: Back Arrow + Stacked "WonderKids" (Blue) & "Progress Report" (Bold Black)
+          InkWell(
+            onTap: _handleBackPress,
+            borderRadius: BorderRadius.circular(20),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(
+                Icons.arrow_back,
+                color: Color(0xFF1B1C19),
+                size: 22,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text(
+                  'WonderKids',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF006689),
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  widget.isUrdu ? 'پروگریس رپورٹ' : 'Progress Report',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // Right: Present/Today Date + Past Dates Dropdown
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              GestureDetector(
+                onTap: () => _loadReport(targetDate: _todayDate),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: _selectedDate == _todayDate
+                        ? const Color(0xFF006689)
+                        : const Color(0xFFEAE8E2),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    widget.isUrdu
+                        ? 'آج: $_todayDate'
+                        : 'Today: $_todayDate',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: _selectedDate == _todayDate
+                          ? Colors.white
+                          : const Color(0xFF1B1C19),
+                    ),
+                  ),
+                ),
+              ),
+              if (_pastDates.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Container(
+                  height: 30,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFD5D2CA)),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: dropdownValue,
+                      hint: Text(
+                        widget.isUrdu ? 'پچھلی تاریخیں' : 'Past Dates',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF3E484F),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.arrow_drop_down,
+                        size: 18,
+                        color: Color(0xFF006689),
+                      ),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1B1C19),
+                      ),
+                      items: _pastDates.map((d) {
+                        return DropdownMenuItem<String>(
+                          value: d,
+                          child: Text(d),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        if (value != null && value.isNotEmpty) {
+                          _loadReport(targetDate: value);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSubjectCard(
     String emoji,
     String title,
@@ -420,528 +583,506 @@ class _ChildReportViewState extends State<ChildReportView>
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<db_helper.ChildReportData>(
-      key: ValueKey(
-        'report_future_${_resolvedChildId ?? widget.activeChildId ?? 1}_$_selectedDate',
-      ),
-      future: _reportFuture,
-      builder: (context, snapshot) {
-        final db_helper.ChildReportData? report =
-            snapshot.data ?? _latestReportData;
+    return Material(
+      color: const Color(0xFFFBF9F3),
+      child: FutureBuilder<db_helper.ChildReportData>(
+        key: ValueKey(
+          'report_future_${_resolvedChildId ?? widget.activeChildId ?? 1}_$_selectedDate',
+        ),
+        future: _reportFuture,
+        builder: (context, snapshot) {
+          final db_helper.ChildReportData? report =
+              snapshot.data ?? _latestReportData;
 
-        final int milestonePercent = report?.overallMilestonePercent ?? 0;
-        final double milestoneValue = report?.overallMilestoneFraction ?? 0.0;
-        final int modulesCleared = report?.modulesCleared ?? 0;
-        final int totalModules = report?.totalModules ?? 22;
-        final int starsEarned = report?.totalStars ?? 0;
-        final int badgesWon = report?.badgesWon ?? 0;
-        final int totalMinutes = report?.totalMinutes ?? 0;
-        final Map<String, db_helper.SubjectMasterySummary> bySubject =
-            report?.bySubject ?? const {};
+          final int milestonePercent = report?.overallMilestonePercent ?? 0;
+          final double milestoneValue = report?.overallMilestoneFraction ?? 0.0;
+          final int modulesCleared = report?.modulesCleared ?? 0;
+          final int totalModules = report?.totalModules ?? 22;
+          final int starsEarned = report?.totalStars ?? 0;
+          final int badgesWon = report?.badgesWon ?? 0;
+          final int totalMinutes = report?.totalMinutes ?? 0;
+          final Map<String, db_helper.SubjectMasterySummary> bySubject =
+              report?.bySubject ?? const {};
 
-        double subjectFraction(String key) =>
-            bySubject[key]?.completionFraction ?? 0.0;
+          double subjectFraction(List<String> keys) =>
+              _findSubjectSummary(bySubject, keys)?.completionFraction ?? 0.0;
 
-        String subjectPercentText(String key) =>
-            '${bySubject[key]?.completionPercent ?? 0}%';
+          String subjectPercentText(List<String> keys) =>
+              '${_findSubjectSummary(bySubject, keys)?.completionPercent ?? 0}%';
 
-        final bool isWaiting =
-            _isLoadingReport || snapshot.connectionState == ConnectionState.waiting;
+          final bool isWaiting = _isLoadingReport ||
+              snapshot.connectionState == ConnectionState.waiting;
 
-        final String journeyLabel = isWaiting
-            ? (widget.isUrdu ? 'لوڈ ہو رہا ہے...' : 'Loading...')
-            : (starsEarned > 0 || modulesCleared > 0
-                ? (widget.isUrdu ? 'جاری سفر' : 'Active Journey')
-                : (widget.isUrdu ? 'نیا سفر' : 'New Journey'));
+          final String journeyLabel = isWaiting
+              ? (widget.isUrdu ? 'لوڈ ہو رہا ہے...' : 'Loading...')
+              : (starsEarned > 0 || modulesCleared > 0
+                  ? (widget.isUrdu ? 'جاری سفر' : 'Active Journey')
+                  : (widget.isUrdu ? 'نیا سفر' : 'New Journey'));
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Date Selector Bar (Today + Past History Dates)
-              if (_availableDates.isNotEmpty) ...[
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: _availableDates.map((d) {
-                      final bool isSelected = d == _selectedDate;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(
-                            _formatDateChipLabel(d),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: isSelected
-                                  ? Colors.white
-                                  : const Color(0xFF006689),
-                            ),
-                          ),
-                          selected: isSelected,
-                          selectedColor: const Color(0xFF006689),
-                          backgroundColor: Colors.white,
-                          onSelected: (_) => _loadReport(targetDate: d),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildTopHeaderBar(),
 
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 15,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const CircleAvatar(
-                          radius: 24,
-                          backgroundColor: Color(0xFFC2E8FF),
-                          child: Icon(Icons.insights, color: Color(0xFF006689)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${widget.activeName} ${widget.isUrdu ? 'کی کارکردگی کی رپورٹ' : 'Learning Report'}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1B1C19),
-                                ),
-                              ),
-                              Text(
-                                '${widget.isUrdu ? 'عمر' : 'Ages'} ${widget.activeAge} • ${widget.activeClass} • $_selectedDate',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF3E484F),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => _loadReport(),
-                          tooltip: widget.isUrdu ? 'تازہ کریں' : 'Refresh',
-                          icon: const Icon(
-                            Icons.refresh,
-                            color: Color(0xFF006689),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Milestone Gauge
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF5F3EE),
-                        borderRadius: BorderRadius.circular(12),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.05),
+                        blurRadius: 15,
+                        offset: const Offset(0, 5),
                       ),
-                      child: Column(
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                widget.isUrdu
-                                    ? 'نصاب میں پیش رفت'
-                                    : 'Curriculum Milestone',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF006D39),
-                                ),
-                              ),
-                              Text(
-                                '$milestonePercent%',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF006D39),
-                                ),
-                              ),
-                            ],
+                          const CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Color(0xFFC2E8FF),
+                            child:
+                                Icon(Icons.insights, color: Color(0xFF006689)),
                           ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: milestoneValue,
-                              backgroundColor: const Color(0xFFEAE8E2),
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                Color(0xFF24BC6B),
-                              ),
-                              minHeight: 10,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${widget.activeName} ${widget.isUrdu ? 'کی کارکردگی کی رپورٹ' : 'Learning Report'}',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1B1C19),
+                                  ),
+                                ),
+                                Text(
+                                  '${widget.isUrdu ? 'عمر' : 'Ages'} ${widget.activeAge} • ${widget.activeClass} • $_selectedDate',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF3E484F),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                modulesCleared > 0
-                                    ? (widget.isUrdu
-                                        ? 'بہترین پیش رفت!'
-                                        : 'Great Progress!')
-                                    : (widget.isUrdu
-                                        ? 'سیکھنا شروع کریں!'
-                                        : 'Ready to Start Learning!'),
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF3E484F),
-                                ),
-                              ),
-                              Text(
-                                widget.isUrdu
-                                    ? '$modulesCleared / $totalModules ماڈیولز مکمل'
-                                    : '$modulesCleared / $totalModules Modules Cleared',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF3E484F),
-                                ),
-                              ),
-                            ],
+                          IconButton(
+                            onPressed: () => _loadReport(targetDate: _selectedDate),
+                            tooltip: widget.isUrdu ? 'تازہ کریں' : 'Refresh',
+                            icon: const Icon(
+                              Icons.refresh,
+                              color: Color(0xFF006689),
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
+                      const SizedBox(height: 16),
 
-                    // 3 Metric Tiles
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFDDB6).withOpacity(0.5),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Column(
-                              children: [
-                                const Icon(
-                                  Icons.star,
-                                  color: Color(0xFF845400),
-                                  size: 18,
-                                ),
-                                Text(
-                                  '$starsEarned',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF2A1800),
-                                  ),
-                                ),
-                                Text(
-                                  widget.isUrdu ? 'ستارے جیتے' : 'Stars Earned',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF845400),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                      // Milestone Gauge
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF5F3EE),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF73FDA3).withOpacity(0.3),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Column(
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Icon(
-                                  Icons.military_tech,
-                                  color: Color(0xFF006D39),
-                                  size: 18,
-                                ),
                                 Text(
-                                  '$badgesWon',
+                                  widget.isUrdu
+                                      ? 'نصاب میں پیش رفت'
+                                      : 'Curriculum Milestone',
                                   style: const TextStyle(
-                                    fontSize: 16,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFF00210D),
-                                  ),
-                                ),
-                                Text(
-                                  widget.isUrdu ? 'بیجز ملے' : 'Badges Won',
-                                  style: const TextStyle(
-                                    fontSize: 10,
                                     color: Color(0xFF006D39),
+                                  ),
+                                ),
+                                Text(
+                                  '$milestonePercent%',
+                                  style: const TextStyle(
+                                    fontSize: 15,
                                     fontWeight: FontWeight.bold,
+                                    color: Color(0xFF006D39),
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFC2E8FF).withOpacity(0.5),
-                              borderRadius: BorderRadius.circular(12),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: LinearProgressIndicator(
+                                value: milestoneValue,
+                                backgroundColor: const Color(0xFFEAE8E2),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                  Color(0xFF24BC6B),
+                                ),
+                                minHeight: 10,
+                              ),
                             ),
-                            child: Column(
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Icon(
-                                  Icons.timer,
-                                  color: Color(0xFF006689),
-                                  size: 18,
-                                ),
                                 Text(
-                                  '${totalMinutes}m',
+                                  modulesCleared > 0
+                                      ? (widget.isUrdu
+                                          ? 'بہترین پیش رفت!'
+                                          : 'Great Progress!')
+                                      : (widget.isUrdu
+                                          ? 'سیکھنا شروع کریں!'
+                                          : 'Ready to Start Learning!'),
                                   style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF001E2C),
+                                    fontSize: 11,
+                                    color: Color(0xFF3E484F),
                                   ),
                                 ),
                                 Text(
-                                  widget.isUrdu ? 'حد: 45m' : 'Cap: 45m',
+                                  widget.isUrdu
+                                      ? '$modulesCleared / $totalModules ماڈیولز مکمل'
+                                      : '$modulesCleared / $totalModules Modules Cleared',
                                   style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF006689),
-                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11,
+                                    color: Color(0xFF3E484F),
                                   ),
                                 ),
                               ],
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
+                      ),
+                      const SizedBox(height: 12),
 
-              // Subject Mastery Title
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    widget.isUrdu
-                        ? 'مضامین پر مہارت (7 ماڈیولز)'
-                        : 'Subject Mastery (7 Modules)',
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1B1C19),
-                    ),
+                      // 3 Metric Tiles
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFDDB6).withOpacity(0.5),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                children: [
+                                  const Icon(
+                                    Icons.star,
+                                    color: Color(0xFF845400),
+                                    size: 18,
+                                  ),
+                                  Text(
+                                    '$starsEarned',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF2A1800),
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.isUrdu
+                                        ? 'ستارے جیتے'
+                                        : 'Stars Earned',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xFF845400),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF73FDA3).withOpacity(0.3),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                children: [
+                                  const Icon(
+                                    Icons.military_tech,
+                                    color: Color(0xFF006D39),
+                                    size: 18,
+                                  ),
+                                  Text(
+                                    '$badgesWon',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF00210D),
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.isUrdu ? 'بیجز ملے' : 'Badges Won',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xFF006D39),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFC2E8FF).withOpacity(0.5),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                children: [
+                                  const Icon(
+                                    Icons.timer,
+                                    color: Color(0xFF006689),
+                                    size: 18,
+                                  ),
+                                  Text(
+                                    '${totalMinutes}m',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF001E2C),
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.isUrdu ? 'حد: 45m' : 'Cap: 45m',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xFF006689),
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  Text(
-                    journeyLabel,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF3E484F),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // 7 Core App Modules Progress List
-              _buildSubjectCard(
-                '🔤',
-                widget.isUrdu ? 'انگریزی' : 'English',
-                widget.isUrdu
-                    ? 'حروف، فونکس اور الفاظ'
-                    : 'Phonics, ABCs & Vocabulary',
-                subjectFraction('english'),
-                subjectPercentText('english'),
-                const Color(0xFFC2E8FF),
-                const Color(0xFF2BB0E6),
-              ),
-              _buildSubjectCard(
-                '🌙',
-                widget.isUrdu ? 'اردو حروف' : 'Urdu Haroof',
-                widget.isUrdu
-                    ? 'الف، ب، پ اور حروف تہجی'
-                    : 'Haroof-e-Tahaji & Sounds',
-                subjectFraction('urdu_haroof'),
-                subjectPercentText('urdu_haroof'),
-                const Color(0xFF73FDA3),
-                const Color(0xFF24BC6B),
-              ),
-              _buildSubjectCard(
-                '🔢',
-                widget.isUrdu ? 'گنتی' : 'Counting',
-                widget.isUrdu ? 'اعداد اور گنتی' : 'Numbers & Counting',
-                subjectFraction('counting'),
-                subjectPercentText('counting'),
-                const Color(0xFFFFDDB6),
-                const Color(0xFFFFAA1D),
-              ),
-              _buildSubjectCard(
-                '🧍',
-                widget.isUrdu ? 'جسم کے حصے' : 'Body Parts',
-                widget.isUrdu ? 'جسم کے اعضاء کی پہچان' : 'Identifying Body Parts',
-                subjectFraction('body_parts'),
-                subjectPercentText('body_parts'),
-                const Color(0xFFFFDAD6),
-                const Color(0xFFBA1A1A),
-              ),
-              _buildSubjectCard(
-                '🎨',
-                widget.isUrdu ? 'اشکال اور رنگ' : 'Shapes and Colors',
-                widget.isUrdu
-                    ? 'مختلف اشکال اور رنگ'
-                    : 'Shapes & Colors Recognition',
-                subjectFraction('shapes_and_colors'),
-                subjectPercentText('shapes_and_colors'),
-                const Color(0xFFFFB958),
-                const Color(0xFF845400),
-              ),
-              _buildSubjectCard(
-                '🤲',
-                widget.isUrdu ? 'اسلامی تعلیم' : 'Islamic Learning',
-                widget.isUrdu
-                    ? 'دعائیں، آداب اور بنیادی باتیں'
-                    : 'Duas, Manners & Basics',
-                subjectFraction('islamic_learning'),
-                subjectPercentText('islamic_learning'),
-                const Color(0xFF53DF8a),
-                const Color(0xFF006D39),
-              ),
-              _buildSubjectCard(
-                '📖',
-                widget.isUrdu ? 'اخلاقی کہانیاں' : 'Moral Stories',
-                widget.isUrdu
-                    ? 'سبق آموز اور اخلاقی کہانیاں'
-                    : 'Stories with Moral Lessons',
-                subjectFraction('moral_stories'),
-                subjectPercentText('moral_stories'),
-                const Color(0xFFE4E2DD),
-                const Color(0xFF006689),
-              ),
-
-              const SizedBox(height: 16),
-
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0EEE8),
-                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Column(
+                const SizedBox(height: 20),
+
+                // Subject Mastery Title
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF006689),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.picture_as_pdf,
-                            color: Colors.white,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.isUrdu
-                                    ? 'تعلیمی رپورٹ (PDF)'
-                                    : 'Daily Learning Report (PDF)',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1B1C19),
-                                ),
-                              ),
-                              Text(
-                                widget.isUrdu
-                                    ? 'تفصیلی رپورٹ اور خلاصہ'
-                                    : 'Detailed phonics & screen duration summary',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF3E484F),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    Text(
+                      widget.isUrdu
+                          ? 'مضامین پر مہارت (7 ماڈیولز)'
+                          : 'Subject Mastery (7 Modules)',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1B1C19),
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: ElevatedButton.icon(
-                        onPressed: _isExportingPdf
-                            ? null
-                            : () => _downloadPdfReport(report),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: const Color(0xFF006689),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(22),
-                          ),
-                        ),
-                        icon: _isExportingPdf
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Color(0xFF006689),
-                                ),
-                              )
-                            : const Icon(Icons.download, size: 18),
-                        label: Text(
-                          _isExportingPdf
-                              ? (widget.isUrdu
-                                  ? 'محفوظ ہو رہا ہے...'
-                                  : 'Saving PDF...')
-                              : (widget.isUrdu
-                                  ? 'PDF ڈاؤن لوڈ کریں'
-                                  : 'Download PDF'),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                    Text(
+                      journeyLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF3E484F),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 30),
-            ],
-          ),
-        );
-      },
+                const SizedBox(height: 10),
+
+                // 7 Core App Modules Progress List
+                _buildSubjectCard(
+                  '🔤',
+                  widget.isUrdu ? 'انگریزی' : 'English',
+                  widget.isUrdu
+                      ? 'حروف، فونکس اور الفاظ'
+                      : 'Phonics, ABCs & Vocabulary',
+                  subjectFraction(['english', 'english_abc']),
+                  subjectPercentText(['english', 'english_abc']),
+                  const Color(0xFFC2E8FF),
+                  const Color(0xFF2BB0E6),
+                ),
+                _buildSubjectCard(
+                  '🌙',
+                  widget.isUrdu ? 'اردو حروف' : 'Urdu Haroof',
+                  widget.isUrdu
+                      ? 'الف، ب، پ اور حروف تہجی'
+                      : 'Haroof-e-Tahaji & Sounds',
+                  subjectFraction(['urdu', 'urdu_haroof']),
+                  subjectPercentText(['urdu', 'urdu_haroof']),
+                  const Color(0xFF73FDA3),
+                  const Color(0xFF24BC6B),
+                ),
+                _buildSubjectCard(
+                  '🔢',
+                  widget.isUrdu ? 'گنتی' : 'Counting',
+                  widget.isUrdu ? 'اعداد اور گنتی' : 'Numbers & Counting',
+                  subjectFraction(['math', 'maths', 'counting']),
+                  subjectPercentText(['math', 'maths', 'counting']),
+                  const Color(0xFFFFDDB6),
+                  const Color(0xFFFFAA1D),
+                ),
+                _buildSubjectCard(
+                  '🧍',
+                  widget.isUrdu ? 'جسم کے حصے' : 'Body Parts',
+                  widget.isUrdu
+                      ? 'جسم کے اعضاء کی پہچان'
+                      : 'Identifying Body Parts',
+                  subjectFraction(['body_parts']),
+                  subjectPercentText(['body_parts']),
+                  const Color(0xFFFFDAD6),
+                  const Color(0xFFBA1A1A),
+                ),
+                _buildSubjectCard(
+                  '🎨',
+                  widget.isUrdu ? 'اشکال اور رنگ' : 'Shapes and Colors',
+                  widget.isUrdu
+                      ? 'مختلف اشکال اور رنگ'
+                      : 'Shapes & Colors Recognition',
+                  subjectFraction(['shapes_and_colors', 'shapes_colors']),
+                  subjectPercentText(['shapes_and_colors', 'shapes_colors']),
+                  const Color(0xFFFFB958),
+                  const Color(0xFF845400),
+                ),
+                _buildSubjectCard(
+                  '🤲',
+                  widget.isUrdu ? 'اسلامی تعلیم' : 'Islamic Learning',
+                  widget.isUrdu
+                      ? 'دعائیں، آداب اور بنیادی باتیں'
+                      : 'Duas, Manners & Basics',
+                  subjectFraction(['islamic', 'islamic_learning']),
+                  subjectPercentText(['islamic', 'islamic_learning']),
+                  const Color(0xFF53DF8a),
+                  const Color(0xFF006D39),
+                ),
+                _buildSubjectCard(
+                  '📖',
+                  widget.isUrdu ? 'اخلاقی کہانیاں' : 'Moral Stories',
+                  widget.isUrdu
+                      ? 'سبق آموز اور اخلاقی کہانیاں'
+                      : 'Stories with Moral Lessons',
+                  subjectFraction(['moral_stories']),
+                  subjectPercentText(['moral_stories']),
+                  const Color(0xFFE4E2DD),
+                  const Color(0xFF006689),
+                ),
+
+                const SizedBox(height: 16),
+
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0EEE8),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF006689),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.picture_as_pdf,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.isUrdu
+                                      ? 'تعلیمی رپورٹ (PDF)'
+                                      : 'Daily Learning Report (PDF)',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1B1C19),
+                                  ),
+                                ),
+                                Text(
+                                  widget.isUrdu
+                                      ? 'تفصیلی رپورٹ اور خلاصہ'
+                                      : 'Detailed phonics & screen duration summary',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF3E484F),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton.icon(
+                          onPressed: _isExportingPdf
+                              ? null
+                              : () => _downloadPdfReport(report),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF006689),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                          ),
+                          icon: _isExportingPdf
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFF006689),
+                                  ),
+                                )
+                              : const Icon(Icons.download, size: 18),
+                          label: Text(
+                            _isExportingPdf
+                                ? (widget.isUrdu
+                                    ? 'محفوظ ہو رہا ہے...'
+                                    : 'Saving PDF...')
+                                : (widget.isUrdu
+                                    ? 'PDF ڈاؤن لوڈ کریں'
+                                    : 'Download PDF'),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 30),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

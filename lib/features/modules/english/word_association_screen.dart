@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import '../../../../services/admin_content_sync.dart';
+
 void main() {
   runApp(const WonderKidsWordAssocApp());
 }
@@ -28,7 +30,7 @@ class WordAssociationModel {
   final String phonicsIPA;
   final String wordType;
   final String imagePath;
-  final List<Map<String, String>> extraWords;
+  final List extraWords;
 
   WordAssociationModel({
     required this.letter,
@@ -42,7 +44,14 @@ class WordAssociationModel {
 }
 
 class WordAssociationScreen extends StatefulWidget {
-  const WordAssociationScreen({Key? key}) : super(key: key);
+  final int childId;
+  final String childName;
+
+  const WordAssociationScreen({
+    Key? key,
+    this.childId = 2,
+    this.childName = 'ansa',
+  }) : super(key: key);
 
   @override
   State<WordAssociationScreen> createState() => _WordAssociationScreenState();
@@ -54,7 +63,7 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
 
   final FlutterTts flutterTts = FlutterTts();
 
-  final List<WordAssociationModel> wordAssocList = [
+  final List<WordAssociationModel> _baseWordAssocList = [
     WordAssociationModel(
       letter: 'A', emoji: '🍎', mainWord: 'Apple', phonicsIPA: '/æ-pəl/', wordType: 'Noun',
       imagePath: 'assets/images/apple.png',
@@ -317,10 +326,84 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
     ),
   ];
 
+  late List<WordAssociationModel> wordAssocList;
+
   @override
   void initState() {
     super.initState();
+    wordAssocList = List<WordAssociationModel>.from(_baseWordAssocList);
     _initTts();
+    _syncAdminWordItems();
+  }
+
+  Future<void> _syncAdminWordItems() async {
+    final adminItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+      moduleId: 'english_abc',
+      ageGroup: isPlayGroup ? '3-4' : '4-5',
+      subModule: 'word_association',
+    );
+    if (!mounted) return;
+
+    final merged = AdminContentScan.instance.mergeWithBaseList<WordAssociationModel>(
+      baseItems: _baseWordAssocList,
+      adminItems: adminItems,
+      getId: (item) => item.letter.toUpperCase(),
+      convertItem: (adminItem, existing) {
+        final rawWord = adminItem.questionEn.isNotEmpty
+            ? adminItem.questionEn
+            : (adminItem.correctAnswer.isNotEmpty ? adminItem.correctAnswer : (existing?.mainWord ?? 'Word'));
+        final letter = adminItem.id.trim().isNotEmpty
+            ? adminItem.id.trim().substring(0, 1).toUpperCase()
+            : (existing?.letter ?? 'A');
+        final extraFromOptions = adminItem.options
+            .map((opt) => <String, String>{
+                  'word': opt,
+                  'phonics': opt.split('').join(' • '),
+                  'emoji': existing?.emoji ?? '✨',
+                  'color': '0xFFFFF3CD',
+                })
+            .toList();
+
+        return WordAssociationModel(
+          letter: letter,
+          emoji: existing?.emoji ?? '✨',
+          mainWord: rawWord,
+          phonicsIPA: existing?.phonicsIPA ?? '/wɜːrd/',
+          wordType: existing?.wordType ?? 'Noun',
+          imagePath: existing?.imagePath ?? 'assets/images/apple.png',
+          extraWords: extraFromOptions.isNotEmpty
+              ? extraFromOptions
+              : (existing?.extraWords ?? const []),
+        );
+      },
+    );
+
+    setState(() {
+      wordAssocList = merged;
+      if (selectedIndex >= wordAssocList.length) {
+        selectedIndex = 0;
+      }
+    });
+  }
+
+  Future<void> _recordWordProgress(WordAssociationModel completedItem, int nextIdx) async {
+    await AdminContentScan.instance.recordProgressAndSync(
+      childId: widget.childId,
+      childName: widget.childName,
+      ageGroup: isPlayGroup ? '3-4' : '4-5',
+      moduleId: 'english_abc',
+      itemId: 'word_assoc_${completedItem.letter.toLowerCase()}',
+      stars: 5,
+      subjectKey: 'english',
+      subModule: 'word_association',
+      itemType: 'lesson',
+      completedLessonsDelta: 1,
+    );
+    if (!mounted) return;
+    setState(() {
+      selectedIndex = nextIdx;
+    });
+    _speakText("${wordAssocList[nextIdx].letter}. ${wordAssocList[nextIdx].mainWord}");
   }
 
   void _initTts() async {
@@ -339,7 +422,7 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
       await flutterTts.stop();
       await flutterTts.setVolume(1.0);
       await flutterTts.speak(text);
-      
+
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -399,21 +482,6 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                           ),
                         ],
                       ),
-                      // Stars container removed completely, only profile icon remains[cite: 17]
-                      Container(
-                        width: 34, height: 34,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFF006689), width: 1.5),
-                        ),
-                        child: ClipOval(
-                          child: Image.asset(
-                            'assets/images/profile.png',
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => const Icon(Icons.person, color: Color(0xFF006689)),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -448,20 +516,6 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF73FDA3),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          children: const [
-                            Icon(Icons.volume_up, size: 12, color: Color(0xFF006D39)),
-                            SizedBox(width: 4),
-                            Text('Phonics On', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
-                          ],
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -476,7 +530,10 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                       children: [
                         Expanded(
                           child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = true),
+                            onTap: () {
+                              setState(() => isPlayGroup = true);
+                              _syncAdminWordItems();
+                            },
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
@@ -493,7 +550,10 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                         ),
                         Expanded(
                           child: GestureDetector(
-                            onTap: () => setState(() => isPlayGroup = false),
+                            onTap: () {
+                              setState(() => isPlayGroup = false);
+                              _syncAdminWordItems();
+                            },
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
@@ -743,49 +803,28 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  Row(
-                    children: [
-                      InkWell(
-                        onTap: () => _speakText(currentItem.mainWord),
-                        child: Container(
-                          width: 44, height: 44,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0EEE8),
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2), blurRadius: 0)],
-                          ),
-                          child: const Icon(Icons.volume_up, color: Color(0xFF1B1C19), size: 18),
-                        ),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFB958),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SizedBox(
-                          height: 44,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFB958),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            ),
-                            onPressed: () {
-                              final nextIdx = (selectedIndex + 1) % wordAssocList.length;
-                              setState(() {
-                                selectedIndex = nextIdx;
-                              });
-                              _speakText("${wordAssocList[nextIdx].letter}. ${wordAssocList[nextIdx].mainWord}");
-                            },
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text("Next Word: Letter '$nextLetterChar'", style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),
-                                const SizedBox(width: 6),
-                                const Icon(Icons.arrow_forward, color: Color(0xFF2A1800), size: 18),
-                              ],
-                            ),
-                          ),
-                        ),
+                      onPressed: () {
+                        final nextIdx = (selectedIndex + 1) % wordAssocList.length;
+                        _recordWordProgress(currentItem, nextIdx);
+                      },
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text("Next Word: Letter '$nextLetterChar'", style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.arrow_forward, color: Color(0xFF2A1800), size: 18),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),

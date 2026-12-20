@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_tts/flutter_tts.dart';
@@ -37,18 +38,25 @@ class DuaModel {
 
 class BasicDuasScreen extends StatefulWidget {
   final int? childId;
+  final int initialStars;
+  final ValueChanged<int>? onStarsSaved;
 
-  const BasicDuasScreen({Key? key, this.childId}) : super(key: key);
+  const BasicDuasScreen({
+    Key? key,
+    this.childId,
+    this.initialStars = 0,
+    this.onStarsSaved,
+  }) : super(key: key);
 
   @override
   State<BasicDuasScreen> createState() => _BasicDuasScreenState();
 }
 
 class _BasicDuasScreenState extends State<BasicDuasScreen> {
-  String currentGrade = 'pg'; // Active viewed tab: 'pg' | 'kg'
+  String currentGrade = 'pg'; // Active viewed tab: 'pg' (3-4) | 'kg' (4-5)
   String childGrade = 'pg'; // Resolved child's actual grade: 'pg' | 'kg'
   String currentLang = 'en'; // 'en' | 'ur'
-  int totalStars = 0;
+  late int totalStars;
   int badgesWon = 0;
   int? _resolvedChildId;
 
@@ -233,6 +241,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   @override
   void initState() {
     super.initState();
+    totalStars = widget.initialStars;
     pgDuas = List<DuaModel>.from(_basePgDuas);
     kgDuas = List<DuaModel>.from(_baseKgDuas);
     flutterTts = FlutterTts();
@@ -244,9 +253,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   Future<void> _initTts() async {
     try {
       await flutterTts.awaitSpeakCompletion(true);
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setPitch(1.02);
-      await flutterTts.setVolume(1.0);
+      await flutterTts.setSpeechRate(0.34);
+      await flutterTts.setPitch(0.98);
+      await flutterTts.setVolume(0.75);
     } catch (e) {
       debugPrint('TTS init error: $e');
     }
@@ -372,6 +381,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.childId != widget.childId) {
       claimedRewards.clear();
+      totalStars = widget.initialStars;
       _loadChildAndStars();
     }
   }
@@ -380,10 +390,10 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     if (child == null) return 'pg';
 
     final prog = child.classProgram.trim().toLowerCase();
-    if (prog.contains('pg') || prog.contains('play')) {
+    if (prog.contains('pg') || prog.contains('play') || prog.contains('3-4')) {
       return 'pg';
     }
-    if (prog.contains('kg') || prog.contains('kinder')) {
+    if (prog.contains('kg') || prog.contains('kinder') || prog.contains('4-5')) {
       return 'kg';
     }
 
@@ -417,21 +427,23 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
       final report = await DatabaseHelper.instance.getReportForChild(childId);
       final detectedGrade = _inferGradeFromChild(activeChild);
+      final int syncedStars = math.max(totalStars, report.totalStars);
 
       if (!mounted) return;
       setState(() {
         _resolvedChildId = childId;
         childGrade = detectedGrade;
         currentGrade = detectedGrade;
-        totalStars = report.totalStars;
-        badgesWon = report.badgesWon;
+        totalStars = syncedStars;
+        badgesWon = math.max(badgesWon, report.badgesWon);
       });
+      widget.onStarsSaved?.call(totalStars);
     } catch (e) {
       debugPrint('BasicDuas load stars error: $e');
       if (!mounted) return;
       setState(() {
-        totalStars = 0;
-        badgesWon = 0;
+        totalStars = totalStars;
+        badgesWon = badgesWon;
       });
     }
   }
@@ -445,6 +457,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   }
 
   void _showToast(String message, {bool isWarning = false}) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -481,7 +494,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
   List<String> _splitIntoPauses(String text) {
     final parts = text
-        .split(RegExp(r'[•\n،,.؟!۔]+'))
+        .split(RegExp(r'[•/،,.؟!۔\n]+'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
@@ -494,9 +507,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
     try {
       await flutterTts.setLanguage('ar-SA');
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setPitch(1.02);
-      await flutterTts.setVolume(1.0);
+      await flutterTts.setSpeechRate(0.34);
+      await flutterTts.setPitch(0.98);
+      await flutterTts.setVolume(0.75);
     } catch (_) {}
 
     for (int i = 0; i < totalSegments; i++) {
@@ -518,7 +531,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
       });
 
       if (i < totalSegments - 1) {
-        await Future.delayed(const Duration(milliseconds: 650));
+        await Future.delayed(const Duration(milliseconds: 900));
       }
     }
 
@@ -565,14 +578,14 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   Future<void> _claimReward(DuaModel dua) async {
     final bool isUr = currentLang == 'ur';
 
-    // Strict grade lock: PG child only earns PG stars; KG child only earns KG stars
+    // Strict grade lock: PG (3-4) child only earns PG stars; KG (4-5) child only earns KG stars
     if (dua.grade != childGrade) {
       final String childLabel = childGrade == 'kg'
-          ? (isUr ? 'کنڈرگارٹن (کے جی)' : 'Kindergarten (KG)')
-          : (isUr ? 'پلے گروپ (پی جی)' : 'Play Group (PG)');
+          ? (isUr ? 'کنڈرگارٹن (4-5)' : 'Kindergarten (4-5)')
+          : (isUr ? 'پلے گروپ (3-4)' : 'Play Group (3-4)');
       final String duaLabel = dua.grade == 'kg'
-          ? (isUr ? 'کے جی' : 'KG')
-          : (isUr ? 'پی جی' : 'PG');
+          ? (isUr ? 'کنڈرگارٹن (4-5)' : 'Kindergarten (4-5)')
+          : (isUr ? 'پلے گروپ (3-4)' : 'Play Group (3-4)');
 
       _showToast(
         isUr
@@ -585,10 +598,13 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
     if (claimedRewards.contains(dua.id)) return;
 
-    claimedRewards.add(dua.id);
-    if (mounted) {
-      setState(() {});
-    }
+    final int expectedStars = totalStars + 1;
+
+    setState(() {
+      claimedRewards.add(dua.id);
+      totalStars = expectedStars;
+    });
+    widget.onStarsSaved?.call(totalStars);
 
     try {
       await DatabaseHelper.instance.database;
@@ -611,18 +627,28 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
       final updatedReport =
           await DatabaseHelper.instance.getReportForChild(childId);
+      final int syncedStars = math.max(expectedStars, updatedReport.totalStars);
+
+      try {
+        await DatabaseHelper.instance.updateStars(
+          syncedStars,
+          childId: childId,
+        );
+      } catch (_) {}
 
       if (!mounted) return;
       setState(() {
-        totalStars = updatedReport.totalStars;
-        badgesWon = updatedReport.badgesWon;
+        totalStars = syncedStars;
+        badgesWon = math.max(badgesWon, updatedReport.badgesWon);
       });
+      widget.onStarsSaved?.call(totalStars);
     } catch (e) {
-      claimedRewards.remove(dua.id);
       debugPrint('BasicDuas save progress error: $e');
       if (!mounted) return;
-      setState(() {});
-      return;
+      setState(() {
+        totalStars = expectedStars;
+      });
+      widget.onStarsSaved?.call(totalStars);
     }
 
     _showToast(
@@ -636,7 +662,6 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   Widget build(BuildContext context) {
     final bool isUr = currentLang == 'ur';
     final List<DuaModel> activeList = currentGrade == 'pg' ? pgDuas : kgDuas;
-    final bool isMatchingChildGrade = currentGrade == childGrade;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -749,45 +774,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEAE8E2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: isMatchingChildGrade
-                                          ? const Color(0xFF24BC6B)
-                                          : const Color(0xFFFFAA1D),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    currentGrade == 'pg'
-                                        ? (isUr
-                                            ? 'پلے گروپ (پی جی)'
-                                            : 'Play Group (PG)')
-                                        : (isUr
-                                            ? 'کنڈرگارٹن (کے جی)'
-                                            : 'Kindergarten (KG)'),
-                                    style: const TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF1B1C19)),
-                                  ),
-                                ],
-                              ),
-                            ),
                             InkWell(
                               onTap: () {
                                 setState(() {
@@ -797,7 +785,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                               },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 5),
+                                    horizontal: 12, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(20),
@@ -808,10 +796,11 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                   ],
                                 ),
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const Icon(Icons.translate,
                                         size: 16, color: Color(0xFF006689)),
-                                    const SizedBox(width: 4),
+                                    const SizedBox(width: 5),
                                     Text(
                                       isUr
                                           ? '🌐 اردو ⇄ English'
@@ -829,98 +818,6 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: const [
-                              BoxShadow(
-                                  color: Color(0x0F000000),
-                                  offset: Offset(0, 4),
-                                  blurRadius: 10)
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 50,
-                                height: 50,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFFFDDB6),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                        color: Color(0xFFFFB958),
-                                        offset: Offset(0, 3))
-                                  ],
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.cruelty_free,
-                                    color: Color(0xFF2A1800), size: 28),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          isUr ? 'پپ الو دوست' : 'Pip the Owl',
-                                          style: const TextStyle(
-                                              fontFamily: 'Rubik',
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w900,
-                                              color: Color(0xFF006689)),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: isMatchingChildGrade
-                                                ? const Color(0xFF73FDA3)
-                                                : const Color(0xFFFFDDB6),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                          child: Text(
-                                            isMatchingChildGrade
-                                                ? (isUr
-                                                    ? 'آپ کا سیکشن'
-                                                    : 'Your Section')
-                                                : (isUr
-                                                    ? 'دوسرا سیکشن'
-                                                    : 'Other Section'),
-                                            style: const TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                                color: Color(0xFF00210D)),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      isUr
-                                          ? 'دعا کی تلاوت سننے کے لیے سنیں دبائیں، اور اپنے سیکشن کے ستارے کمانے کے لیے پڑھیں اور کمائیں پر ٹیپ کریں!'
-                                          : 'Tap Listen to hear the soothing melody, or tap Recite & Earn to collect golden stars for your section!',
-                                      style: const TextStyle(
-                                          fontFamily: 'Nunito Sans',
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF3E484F)),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
@@ -963,11 +860,11 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                       children: [
                                         Text(
                                           isUr
-                                              ? '👶 پلے گروپ'
-                                              : '👶 Play Group',
+                                              ? '👶 پلے گروپ (3-4)'
+                                              : '👶 Play Group (3-4)',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
-                                            fontSize: 13,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: currentGrade == 'pg'
                                                 ? Colors.white
@@ -1026,11 +923,11 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                                       children: [
                                         Text(
                                           isUr
-                                              ? '🎒 کنڈرگارٹن'
-                                              : '🎒 Kindergarten',
+                                              ? '🎒 کنڈرگارٹن (4-5)'
+                                              : '🎒 Kindergarten (4-5)',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
-                                            fontSize: 13,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: currentGrade == 'kg'
                                                 ? Colors.white
@@ -1067,7 +964,6 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                               const SizedBox(height: 16),
                           itemBuilder: (context, index) {
                             final dua = activeList[index];
-                            final bool canEarnHere = dua.grade == childGrade;
                             final bool isClaimed =
                                 claimedRewards.contains(dua.id);
                             final bool isPlaying = currentlyPlayingId == dua.id;

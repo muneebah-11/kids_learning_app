@@ -54,10 +54,43 @@ class PuzzleItem {
   });
 }
 
+String _resolvePuzzleGradeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
+    return 'kg';
+  }
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
+    return 'pg';
+  }
+
+  final String ageStr = (childAge ?? '').toString().trim();
+  final double? parsedAge = double.tryParse(ageStr);
+  if (parsedAge != null) {
+    return parsedAge > 4.0 ? 'kg' : 'pg';
+  }
+  if (ageStr.contains('4.5') || ageStr.contains('5')) {
+    return 'kg';
+  }
+  return 'pg';
+}
+
 class MatchPuzzleScreen extends StatefulWidget {
   final int? childId;
+  final dynamic childAge;
+  final String? childClass;
 
-  const MatchPuzzleScreen({Key? key, this.childId}) : super(key: key);
+  const MatchPuzzleScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<MatchPuzzleScreen> createState() => _MatchPuzzleScreenState();
@@ -65,7 +98,8 @@ class MatchPuzzleScreen extends StatefulWidget {
 
 class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
     with TickerProviderStateMixin {
-  String currentMode = 'pg'; // 'pg' or 'kg'
+  late String currentMode; // 'pg' or 'kg'
+  late String childAllowedMode; // 'pg' or 'kg' based on child's age/class
   String currentLang = 'en'; // 'en' or 'ur'
   int starCount = 0;
 
@@ -78,6 +112,8 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
   bool useAlt = false;
 
   late FlutterTts flutterTts;
+
+  bool get _canEarnStarsInCurrentMode => currentMode == childAllowedMode;
 
   final Map<String, List<PuzzleItem>> datasets = {
     'pg': [
@@ -189,6 +225,9 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
   @override
   void initState() {
     super.initState();
+    childAllowedMode =
+        _resolvePuzzleGradeFromAge(widget.childAge, widget.childClass);
+    currentMode = childAllowedMode;
     _initTts();
     _loadInitialStars();
     _loadRound(currentMode, false);
@@ -212,6 +251,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
       await DatabaseHelper.instance.database;
       final int childId =
           await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      await DatabaseHelper.instance.setActiveChildId(childId);
       final report = await DatabaseHelper.instance.getReportForChild(childId);
       if (!mounted) return;
       setState(() {
@@ -292,25 +332,33 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
   }
 
   Future<void> _showCompleteModal() async {
-    setState(() {
-      starCount += 1;
-    });
+    final bool earnedForOwnSection = _canEarnStarsInCurrentMode;
 
-    try {
-      await DatabaseHelper.instance.database;
-      final int childId =
-          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
-      await DatabaseHelper.instance.saveChildProgress(
-        childId: childId,
-        moduleName: 'match_puzzle_$currentMode',
-        subjectKey: 'counting',
-        starsEarned: 1,
-        completedLessons: activeLevelData.length,
-        totalLessons: activeLevelData.length,
-        minutesSpent: 1,
-      );
-    } catch (e) {
-      debugPrint("Match puzzle progress save error: $e");
+    if (earnedForOwnSection) {
+      try {
+        await DatabaseHelper.instance.database;
+        final int childId =
+            await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+        await DatabaseHelper.instance.setActiveChildId(childId);
+        await DatabaseHelper.instance.saveChildProgress(
+          childId: childId,
+          moduleName: 'match_puzzle_$currentMode',
+          subjectKey: 'counting',
+          starsEarned: 1,
+          completedLessons: activeLevelData.length,
+          totalLessons: activeLevelData.length,
+          minutesSpent: 1,
+        );
+        final updatedReport =
+            await DatabaseHelper.instance.getReportForChild(childId);
+        if (mounted) {
+          setState(() {
+            starCount = updatedReport.totalStars;
+          });
+        }
+      } catch (e) {
+        debugPrint("Match puzzle progress save error: $e");
+      }
     }
 
     if (!mounted) return;
@@ -329,7 +377,9 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
               decoration: const BoxDecoration(
                 color: Color(0xFF73FDA3),
                 shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Color(0xFF24BC6B), offset: Offset(0, 4))],
+                boxShadow: [
+                  BoxShadow(color: Color(0xFF24BC6B), offset: Offset(0, 4)),
+                ],
               ),
               alignment: Alignment.center,
               child: const Text('🌟', style: TextStyle(fontSize: 32)),
@@ -337,28 +387,52 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
             const SizedBox(height: 12),
             Text(
               currentLang == 'ur' ? 'شاباش! شاندار نتیجہ!' : 'Super Genius!',
-              style: const TextStyle(fontFamily: 'Rubik', fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF006689)),
+              style: const TextStyle(
+                fontFamily: 'Rubik',
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: Colors.black,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
-              currentLang == 'ur' ? 'آپ نے تمام نمبر صحیح ملائے!' : 'You matched all pairs correctly!',
-              style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+              currentLang == 'ur'
+                  ? 'آپ نے تمام نمبر صحیح ملائے!'
+                  : 'You matched all pairs correctly!',
+              style: const TextStyle(
+                fontFamily: 'Nunito Sans',
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF3E484F),
+              ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFDDB6),
+                color: earnedForOwnSection
+                    ? const Color(0xFFFFDDB6)
+                    : const Color(0xFFEAE8E2),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('⭐', style: TextStyle(fontSize: 18)),
-                  SizedBox(width: 6),
-                  Text('+1 Shiny Star Added!', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),
-                ],
+              child: Text(
+                earnedForOwnSection
+                    ? (currentLang == 'ur'
+                        ? '⭐ +1 سٹار آپ کی پروفائل میں شامل ہو گیا!'
+                        : '⭐ +1 Shiny Star Added!')
+                    : (currentLang == 'ur'
+                        ? 'اس سیکشن کے سٹارز آپ کی پروفائل میں شامل نہیں ہوں گے'
+                        : 'Stars apply only to your own age section'),
+                style: TextStyle(
+                  fontFamily: 'Rubik',
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  color: earnedForOwnSection
+                      ? const Color(0xFF2A1800)
+                      : const Color(0xFF3E484F),
+                ),
+                textAlign: TextAlign.center,
               ),
             ),
             const SizedBox(height: 20),
@@ -369,7 +443,9 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                   backgroundColor: const Color(0xFFFFAA1D),
                   foregroundColor: const Color(0xFF2A1800),
                   padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
                   elevation: 2,
                 ),
                 onPressed: () {
@@ -380,8 +456,14 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                   });
                 },
                 child: Text(
-                  currentLang == 'ur' ? 'اگلا راؤنڈ کھیلیں! 🚀' : 'Play Next Round! 🚀',
-                  style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 14),
+                  currentLang == 'ur'
+                      ? 'اگلا راؤنڈ کھیلیں! 🚀'
+                      : 'Play Next Round! 🚀',
+                  style: const TextStyle(
+                    fontFamily: 'Rubik',
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             ),
@@ -405,74 +487,151 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
             appBar: PreferredSize(
               preferredSize: const Size.fromHeight(70),
               child: AppBar(
-                backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.9),
+                backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.95),
                 elevation: 0,
                 automaticallyImplyLeading: false,
                 flexibleSpace: SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                    padding: const EdgeInsets.symmetric(horizontal: 12.0),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         InkWell(
                           onTap: () => Navigator.maybePop(context),
                           child: Container(
-                            width: 40,
-                            height: 40,
+                            width: 38,
+                            height: 38,
                             decoration: const BoxDecoration(
                               color: Colors.white,
                               shape: BoxShape.circle,
-                              boxShadow: [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 3))],
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0xFFDBDAD4),
+                                  offset: Offset(0, 3),
+                                ),
+                              ],
                             ),
                             alignment: Alignment.center,
-                            child: const Icon(Icons.arrow_back, color: Color(0xFF006689), size: 22),
+                            child: const Icon(
+                              Icons.arrow_back,
+                              color: Colors.black,
+                              size: 20,
+                            ),
                           ),
                         ),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text(
-                              'Match Puzzle 🧩',
-                              style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF006689)),
-                            ),
-                            Text(
-                              isUr ? 'گنتی اور جوڑیاں بنائیں!' : 'Group & Match Numbers!',
-                              style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFDDB6).withOpacity(0.4),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFFFB958).withOpacity(0.6)),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 16)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$starCount',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF845400)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'Match Puzzle →',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.black,
                                   ),
-                                ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFC2E8FF),
-                                shape: BoxShape.circle,
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  isUr
+                                      ? 'گنتی اور جوڑیاں بنائیں!'
+                                      : 'Group & Match Numbers!',
+                                  style: const TextStyle(
+                                    fontFamily: 'Nunito Sans',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF3E484F),
+                                  ),
+                                ),
                               ),
-                              alignment: Alignment.center,
-                              child: const Text('🦊', style: TextStyle(fontSize: 18)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFDDB6).withOpacity(0.5),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFFFFB958).withOpacity(0.6),
                             ),
-                          ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('⭐', style: TextStyle(fontSize: 14)),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$starCount',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF845400),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () {
+                            setState(() => currentLang = isUr ? 'en' : 'ur');
+                            _speak(
+                              isUr
+                                  ? 'اردو زبان منتخب ہو گئی'
+                                  : 'Switched to English',
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: const Color(0xFFEAE8E2),
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0xFFDBDAD4),
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.language,
+                                  color: Colors.black,
+                                  size: 14,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  isUr ? 'اردو ⇄ En' : 'En ⇄ اردو',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -486,35 +645,6 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                 padding: const EdgeInsets.all(16.0),
                 child: Column(
                   children: [
-                    Center(
-                      child: InkWell(
-                        onTap: () {
-                          setState(() => currentLang = isUr ? 'en' : 'ur');
-                          _speak(isUr ? 'اردو زبان منتخب ہو گئی' : 'Switched to English');
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: const Color(0xFFEAE8E2)),
-                            boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.language, color: Color(0xFF006689), size: 18),
-                              const SizedBox(width: 6),
-                              Text(
-                                isUr ? 'اردو ⇄ English' : 'English ⇄ اردو',
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
@@ -527,27 +657,42 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                             child: InkWell(
                               onTap: () => _loadRound('pg', false),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                  horizontal: 6,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: currentMode == 'pg' ? const Color(0xFF006689) : Colors.transparent,
+                                  color: currentMode == 'pg'
+                                      ? const Color(0xFF006689)
+                                      : Colors.transparent,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 alignment: Alignment.center,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Text('👶', style: TextStyle(fontSize: 16)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      isUr ? 'پلے گروپ (1-10)' : 'Play Group (1–10)',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: currentMode == 'pg' ? Colors.white : const Color(0xFF3E484F),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Text(
+                                        '👶',
+                                        style: TextStyle(fontSize: 15),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        isUr
+                                            ? 'پلے گروپ (3-4)'
+                                            : 'Play Group (3-4)',
+                                        style: TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: currentMode == 'pg'
+                                              ? Colors.white
+                                              : const Color(0xFF3E484F),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -556,27 +701,42 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                             child: InkWell(
                               onTap: () => _loadRound('kg', false),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                  horizontal: 6,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: currentMode == 'kg' ? const Color(0xFF006689) : Colors.transparent,
+                                  color: currentMode == 'kg'
+                                      ? const Color(0xFF006689)
+                                      : Colors.transparent,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 alignment: Alignment.center,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    const Text('🎒', style: TextStyle(fontSize: 16)),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      isUr ? 'کے جی (11-20)' : 'Kindergarten (11–20)',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: currentMode == 'kg' ? Colors.white : const Color(0xFF3E484F),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Text(
+                                        '🎒',
+                                        style: TextStyle(fontSize: 15),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        isUr
+                                            ? 'کے جی (4-5)'
+                                            : 'Kindergarten (4-5)',
+                                        style: TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: currentMode == 'kg'
+                                              ? Colors.white
+                                              : const Color(0xFF3E484F),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -591,7 +751,13 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: const Color(0xFFF0EEE8)),
-                        boxShadow: const [BoxShadow(color: Color(0x0D40352C), offset: Offset(0, 4), blurRadius: 12)],
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0D40352C),
+                            offset: Offset(0, 4),
+                            blurRadius: 12,
+                          ),
+                        ],
                       ),
                       child: Row(
                         children: [
@@ -603,7 +769,10 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                               borderRadius: BorderRadius.circular(16),
                             ),
                             alignment: Alignment.center,
-                            child: const Text('🐥', style: TextStyle(fontSize: 24)),
+                            child: const Text(
+                              '🐥',
+                              style: TextStyle(fontSize: 24),
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -612,17 +781,33 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                               children: [
                                 Text(
                                   isUr ? 'پپ کا مشورہ' : "Pip's Clue",
-                                  style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF845400),
+                                  ),
                                 ),
                                 Text(
-                                  isUr ? 'بائیں طرف سے تصویر چنیں اور صحیح نمبر سے ملائیں!' : 'Tap a picture group on the left, then tap its matching number!',
-                                  style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                                  isUr
+                                      ? 'بائیں طرف سے تصویر چنیں اور صحیح نمبر سے ملائیں!'
+                                      : 'Tap a picture group on the left, then tap its matching number!',
+                                  style: const TextStyle(
+                                    fontFamily: 'Nunito Sans',
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1B1C19),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                           InkWell(
-                            onTap: () => _speak(isUr ? 'بائیں طرف سے تصویر چنیں اور صحیح نمبر سے ملائیں۔' : 'Tap a picture group on the left, then tap its matching number!'),
+                            onTap: () => _speak(
+                              isUr
+                                  ? 'بائیں طرف سے تصویر چنیں اور صحیح نمبر سے ملائیں۔'
+                                  : 'Tap a picture group on the left, then tap its matching number!',
+                            ),
                             child: Container(
                               width: 38,
                               height: 38,
@@ -631,7 +816,11 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 borderRadius: BorderRadius.circular(19),
                               ),
                               alignment: Alignment.center,
-                              child: const Icon(Icons.volume_up, color: Color(0xFF2A1800), size: 20),
+                              child: const Icon(
+                                Icons.volume_up,
+                                color: Color(0xFF2A1800),
+                                size: 20,
+                              ),
                             ),
                           ),
                         ],
@@ -656,9 +845,11 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
                                       color: isMatched
-                                          ? const Color(0xFF73FDA3).withOpacity(0.35)
+                                          ? const Color(0xFF73FDA3)
+                                              .withOpacity(0.35)
                                           : isSelected
-                                              ? const Color(0xFFC2E8FF).withOpacity(0.6)
+                                              ? const Color(0xFFC2E8FF)
+                                                  .withOpacity(0.6)
                                               : Colors.white,
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
@@ -669,55 +860,128 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                 : const Color(0xFFEAE8E2),
                                         width: isSelected ? 2 : 1,
                                       ),
-                                      boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 3))],
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0xFFDBDAD4),
+                                          offset: Offset(0, 3),
+                                        ),
+                                      ],
                                     ),
                                     child: Stack(
                                       alignment: Alignment.center,
                                       children: [
                                         Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
                                           children: [
                                             if (item.type == 'pg') ...[
                                               Wrap(
                                                 alignment: WrapAlignment.center,
                                                 spacing: 4,
-                                                children: item.items!.map((em) => Text(em, style: const TextStyle(fontSize: 20))).toList(),
+                                                children: item.items!
+                                                    .map(
+                                                      (em) => Text(
+                                                        em,
+                                                        style: const TextStyle(
+                                                          fontSize: 20,
+                                                        ),
+                                                      ),
+                                                    )
+                                                    .toList(),
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
-                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
                                                 children: [
                                                   Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                    decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(10)),
-                                                    child: Text(item.countBadge, style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF006689))),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0xFFC2E8FF,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        10,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      item.countBadge,
+                                                      style: const TextStyle(
+                                                        fontFamily: 'Rubik',
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color: Color(
+                                                          0xFF006689,
+                                                        ),
+                                                      ),
+                                                    ),
                                                   ),
                                                   const SizedBox(width: 4),
                                                   Flexible(
                                                     child: Text(
-                                                      isUr ? item.leftLabelUr : item.leftLabelEn,
-                                                      style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-                                                      overflow: TextOverflow.ellipsis,
+                                                      isUr
+                                                          ? item.leftLabelUr
+                                                          : item.leftLabelEn,
+                                                      style: const TextStyle(
+                                                        fontFamily:
+                                                            'Nunito Sans',
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: Color(
+                                                          0xFF1B1C19,
+                                                        ),
+                                                      ),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                     ),
                                                   ),
                                                 ],
                                               ),
                                             ] else ...[
                                               Container(
-                                                padding: const EdgeInsets.all(4),
-                                                decoration: BoxDecoration(color: const Color(0xFFF0EEE8), borderRadius: BorderRadius.circular(10)),
+                                                padding:
+                                                    const EdgeInsets.all(4),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xFFF0EEE8,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                    10,
+                                                  ),
+                                                ),
                                                 child: Text(
-                                                  List.generate(item.count!, (_) => item.itemEmoji!).join(''),
-                                                  style: const TextStyle(fontSize: 12),
+                                                  List.generate(
+                                                    item.count!,
+                                                    (_) => item.itemEmoji!,
+                                                  ).join(''),
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                  ),
                                                   maxLines: 2,
-                                                  overflow: TextOverflow.ellipsis,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   textAlign: TextAlign.center,
                                                 ),
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                isUr ? item.leftLabelUr : item.leftLabelEn,
-                                                style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                                                isUr
+                                                    ? item.leftLabelUr
+                                                    : item.leftLabelEn,
+                                                style: const TextStyle(
+                                                  fontFamily: 'Nunito Sans',
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Color(0xFF1B1C19),
+                                                ),
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ],
@@ -730,9 +994,16 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                             child: Container(
                                               width: 22,
                                               height: 22,
-                                              decoration: const BoxDecoration(color: Color(0xFF006D39), shape: BoxShape.circle),
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFF006D39),
+                                                shape: BoxShape.circle,
+                                              ),
                                               alignment: Alignment.center,
-                                              child: const Icon(Icons.check, color: Colors.white, size: 14),
+                                              child: const Icon(
+                                                Icons.check,
+                                                color: Colors.white,
+                                                size: 14,
+                                              ),
                                             ),
                                           ),
                                       ],
@@ -759,9 +1030,11 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
                                       color: isMatched
-                                          ? const Color(0xFF73FDA3).withOpacity(0.35)
+                                          ? const Color(0xFF73FDA3)
+                                              .withOpacity(0.35)
                                           : isSelected
-                                              ? const Color(0xFFFFDDB6).withOpacity(0.7)
+                                              ? const Color(0xFFFFDDB6)
+                                                  .withOpacity(0.7)
                                               : Colors.white,
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
@@ -772,31 +1045,52 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                 : const Color(0xFFEAE8E2),
                                         width: isSelected ? 2 : 1,
                                       ),
-                                      boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 3))],
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0xFFDBDAD4),
+                                          offset: Offset(0, 3),
+                                        ),
+                                      ],
                                     ),
                                     child: Stack(
                                       alignment: Alignment.center,
                                       children: [
                                         Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
                                           children: [
                                             Container(
                                               width: 40,
                                               height: 40,
                                               decoration: BoxDecoration(
-                                                color: const Color(0xFFF0EEE8),
-                                                borderRadius: BorderRadius.circular(12),
+                                                color: const Color(
+                                                  0xFFF0EEE8,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 item.rightDisplay,
-                                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF006689)),
+                                                style: const TextStyle(
+                                                  fontFamily: 'Rubik',
+                                                  fontSize: 20,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFF006689),
+                                                ),
                                               ),
                                             ),
                                             const SizedBox(height: 4),
                                             Text(
-                                              isUr ? '${item.rightDisplay} ${item.wordUr}' : '${item.rightDisplay} ${item.wordEn}',
-                                              style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+                                              isUr
+                                                  ? '${item.rightDisplay} ${item.wordUr}'
+                                                  : '${item.rightDisplay} ${item.wordEn}',
+                                              style: const TextStyle(
+                                                fontFamily: 'Nunito Sans',
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF3E484F),
+                                              ),
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ],
@@ -808,9 +1102,16 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                             child: Container(
                                               width: 22,
                                               height: 22,
-                                              decoration: const BoxDecoration(color: Color(0xFF006D39), shape: BoxShape.circle),
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFF006D39),
+                                                shape: BoxShape.circle,
+                                              ),
                                               alignment: Alignment.center,
-                                              child: const Icon(Icons.check, color: Colors.white, size: 14),
+                                              child: const Icon(
+                                                Icons.check,
+                                                color: Colors.white,
+                                                size: 14,
+                                              ),
                                             ),
                                           ),
                                       ],
@@ -829,7 +1130,13 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
-                        boxShadow: const [BoxShadow(color: Color(0x0D40352C), offset: Offset(0, 4), blurRadius: 12)],
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x0D40352C),
+                            offset: Offset(0, 4),
+                            blurRadius: 12,
+                          ),
+                        ],
                       ),
                       child: Row(
                         children: [
@@ -839,11 +1146,16 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 backgroundColor: const Color(0xFFFFDDB6),
                                 foregroundColor: const Color(0xFF845400),
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                               onPressed: () {
-                                PuzzleItem? unmatched = activeLevelData.firstWhere(
+                                PuzzleItem? unmatched =
+                                    activeLevelData.firstWhere(
                                   (item) => !matchedPairs.contains(item.id),
                                   orElse: () => activeLevelData.first,
                                 );
@@ -854,7 +1166,13 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 _checkMatch();
                               },
                               icon: const Icon(Icons.lightbulb, size: 18),
-                              label: Text(isUr ? 'اشارہ' : 'Hint', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                              label: Text(
+                                isUr ? 'اشارہ' : 'Hint',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -864,8 +1182,12 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 backgroundColor: const Color(0xFFEAE8E2),
                                 foregroundColor: const Color(0xFF1B1C19),
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                               onPressed: () {
                                 setState(() {
@@ -875,7 +1197,13 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 });
                               },
                               icon: const Icon(Icons.shuffle, size: 18),
-                              label: Text(isUr ? 'مکس' : 'Mix', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                              label: Text(
+                                isUr ? 'مکس' : 'Mix',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -885,8 +1213,12 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 backgroundColor: const Color(0xFF2BB0E6),
                                 foregroundColor: Colors.white,
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                               onPressed: () {
                                 setState(() {
@@ -895,7 +1227,13 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 });
                               },
                               icon: const Icon(Icons.arrow_forward, size: 18),
-                              label: Text(isUr ? 'اگلا' : 'Next', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                              label: Text(
+                                isUr ? 'اگلا' : 'Next',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
                         ],

@@ -1,6 +1,19 @@
 {
   "islamicItems": [
-    
+     
+    {
+      "id": "bismillah_1",
+      "category": "Basic Duas",
+      "section": "3-4",
+      "grade": "pg",
+      "arabic": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+      "titleEn": "In the name of Allah",
+      "titleUr": "اللہ کے نام سے شروع",
+      "imagePath": "assets/images/pg_eating.png",
+      "order": 1,
+      "isAdminItem": false
+    }
   ]
+  
   
 }

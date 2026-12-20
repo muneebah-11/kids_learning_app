@@ -84,7 +84,7 @@ class PronunciationModel {
   final String songTitle;
   final String songLevel;
   final String karaokeLine;
-  final List<Map<String, String>> rhymePairs;
+  final List rhymePairs;
   final Color themeColor;
 
   PronunciationModel({
@@ -487,28 +487,6 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                     Text('Pronunciation & Rhymes', style: TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
                   ],
                 ),
-                actions: [
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16.0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFDDB6),
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 2), blurRadius: 0)],
-                        ),
-                        child: Row(
-                          children: const [
-                            Text('⭐', style: TextStyle(fontSize: 12)),
-                            SizedBox(width: 4),
-                            Text('140', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2A1800))),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
               ),
             ),
             body: SingleChildScrollView(
@@ -591,13 +569,6 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(12)),
                               child: const Text('🎵 SPOTLIGHT SONG', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
-                            ),
-                            Row(
-                              children: const [
-                                Icon(Icons.timer, size: 12, color: Color(0xFF6E7980)),
-                                SizedBox(width: 4),
-                                Text('2:15 mins', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, color: Color(0xFF6E7980))),
-                              ],
                             ),
                           ],
                         ),

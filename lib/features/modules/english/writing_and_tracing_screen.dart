@@ -1,802 +1,837 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../core/database/database_helper.dart';
+import '../../../../main.dart';
 
-class _LetterEntry {
+class AlphabetTraceItem {
   final String letter;
-  final String emoji;
   final String word;
 
-  const _LetterEntry({
+  const AlphabetTraceItem({
     required this.letter,
-    required this.emoji,
     required this.word,
   });
 }
 
-class _InkStroke {
+class TraceStroke {
   final Color color;
   final List<Offset> points;
 
-  _InkStroke({
+  TraceStroke({
     required this.color,
     required this.points,
   });
 }
 
-class _SlotTarget {
-  final int row;
-  final int col;
-  final Offset center;
-  final Rect bounds;
+enum TracingMode { playgroup, kindergarten }
 
-  const _SlotTarget({
-    required this.row,
-    required this.col,
-    required this.center,
-    required this.bounds,
-  });
-}
-
-class _TracingCheckResult {
-  final bool allCompleted;
-  final int tracedCount;
-  final int totalSlots;
-  final String? message;
-
-  const _TracingCheckResult({
-    required this.allCompleted,
-    required this.tracedCount,
-    required this.totalSlots,
-    this.message,
-  });
-}
-
-class WritingTracingPadScreen extends StatefulWidget {
+class WritingTracingScreen extends StatefulWidget {
+  final String? parentEmail;
   final int? childId;
-  final int? initialStars;
-  final ValueChanged<int>? onStarsSaved;
+  final String? childName;
+  final String? childAge;
+  final String? childClass;
 
-  const WritingTracingPadScreen({
+  const WritingTracingScreen({
     super.key,
+    this.parentEmail,
     this.childId,
-    this.initialStars,
-    this.onStarsSaved,
+    this.childName,
+    this.childAge,
+    this.childClass,
   });
 
   @override
-  State<WritingTracingPadScreen> createState() =>
-      _WritingTracingPadScreenState();
+  State<WritingTracingScreen> createState() => _WritingTracingScreenState();
 }
 
-class _WritingTracingPadScreenState extends State<WritingTracingPadScreen> {
-  static const Color _bgSurface = Color(0xFFFBF9F3);
-  static const Color _cardWhite = Color(0xFFFFFFFF);
-  static const Color _surfaceContainer = Color(0xFFF0EEE8);
-  static const Color _surfaceContainerHigh = Color(0xFFEAE8E2);
-  static const Color _primary = Color(0xFF004D68);
-  static const Color _primaryContainer = Color(0xFF006689);
-  static const Color _primaryFixed = Color(0xFFC2E8FF);
-  static const Color _secondaryContainer = Color(0xFFFFAA1D);
-  static const Color _secondaryFixed = Color(0xFFFFDDB6);
-  static const Color _onSecondaryFixed = Color(0xFF2A1800);
-  static const Color _tertiary = Color(0xFF005229);
-  static const Color _tertiaryFixed = Color(0xFF73FDA3);
-  static const Color _onSurfaceVariant = Color(0xFF40484D);
+class _WritingTracingScreenState extends State<WritingTracingScreen> {
+  static const Color kSurface = Color(0xFFFBF9F3);
+  static const Color kSurfaceContainerLowest = Color(0xFFFFFFFF);
+  static const Color kSurfaceContainerLow = Color(0xFFF5F3EE);
+  static const Color kSurfaceContainer = Color(0xFFF0EEE8);
+  static const Color kSurfaceContainerHigh = Color(0xFFEAE8E2);
+  static const Color kPrimary = Color(0xFF004D68);
+  static const Color kPrimaryContainer = Color(0xFF006689);
+  static const Color kPrimaryFixed = Color(0xFFC2E8FF);
+  static const Color kOnPrimaryFixed = Color(0xFF001E2C);
+  static const Color kSecondary = Color(0xFF845400);
+  static const Color kSecondaryContainer = Color(0xFFFFAA1D);
+  static const Color kSecondaryFixed = Color(0xFFFFDDB6);
+  static const Color kOnSecondaryFixed = Color(0xFF2A1800);
+  static const Color kTertiaryContainer = Color(0xFF006D39);
+  static const Color kTertiaryFixed = Color(0xFF73FDA3);
+  static const Color kOnTertiaryFixed = Color(0xFF00210D);
+  static const Color kError = Color(0xFFBA1A1A);
+  static const Color kErrorContainer = Color(0xFFFFDAD6);
+  static const Color kOnErrorContainer = Color(0xFF93000A);
+  static const Color kOnSurface = Color(0xFF1B1C19);
+  static const Color kOnSurfaceVariant = Color(0xFF40484D);
 
-  static const List<_LetterEntry> _lettersData = [
-    _LetterEntry(letter: 'A', emoji: '🍎', word: 'Apple'),
-    _LetterEntry(letter: 'B', emoji: '🏀', word: 'Ball'),
-    _LetterEntry(letter: 'C', emoji: '🐱', word: 'Cat'),
-    _LetterEntry(letter: 'D', emoji: '🐶', word: 'Dog'),
-    _LetterEntry(letter: 'E', emoji: '🐘', word: 'Elephant'),
-    _LetterEntry(letter: 'F', emoji: '🐟', word: 'Fish'),
-    _LetterEntry(letter: 'G', emoji: '🍇', word: 'Grapes'),
-    _LetterEntry(letter: 'H', emoji: '🏠', word: 'House'),
-    _LetterEntry(letter: 'I', emoji: '🍦', word: 'Ice Cream'),
-    _LetterEntry(letter: 'J', emoji: '🧃', word: 'Juice'),
-    _LetterEntry(letter: 'K', emoji: '🪁', word: 'Kite'),
-    _LetterEntry(letter: 'L', emoji: '🦁', word: 'Lion'),
-    _LetterEntry(letter: 'M', emoji: '🌙', word: 'Moon'),
-    _LetterEntry(letter: 'N', emoji: '🪹', word: 'Nest'),
-    _LetterEntry(letter: 'O', emoji: '🍊', word: 'Orange'),
-    _LetterEntry(letter: 'P', emoji: '🐼', word: 'Panda'),
-    _LetterEntry(letter: 'Q', emoji: '👑', word: 'Queen'),
-    _LetterEntry(letter: 'R', emoji: '🌈', word: 'Rainbow'),
-    _LetterEntry(letter: 'S', emoji: '☀️', word: 'Sun'),
-    _LetterEntry(letter: 'T', emoji: '🐢', word: 'Turtle'),
-    _LetterEntry(letter: 'U', emoji: '☂️', word: 'Umbrella'),
-    _LetterEntry(letter: 'V', emoji: '🎻', word: 'Violin'),
-    _LetterEntry(letter: 'W', emoji: '🐳', word: 'Whale'),
-    _LetterEntry(letter: 'X', emoji: '🎸', word: 'Xylophone'),
-    _LetterEntry(letter: 'Y', emoji: '🪀', word: 'Yo-Yo'),
-    _LetterEntry(letter: 'Z', emoji: '🦓', word: 'Zebra'),
+  static const List<AlphabetTraceItem> _alphabetData = [
+    AlphabetTraceItem(letter: 'A', word: '🍎 Apple'),
+    AlphabetTraceItem(letter: 'B', word: '🐻 Bear'),
+    AlphabetTraceItem(letter: 'C', word: '🐱 Cat'),
+    AlphabetTraceItem(letter: 'D', word: '🦆 Duck'),
+    AlphabetTraceItem(letter: 'E', word: '🐘 Elephant'),
+    AlphabetTraceItem(letter: 'F', word: '🐟 Fish'),
+    AlphabetTraceItem(letter: 'G', word: '🍇 Grapes'),
+    AlphabetTraceItem(letter: 'H', word: '🏠 House'),
+    AlphabetTraceItem(letter: 'I', word: '🍦 Ice Cream'),
+    AlphabetTraceItem(letter: 'J', word: '🧃 Juice'),
+    AlphabetTraceItem(letter: 'K', word: '🪁 Kite'),
+    AlphabetTraceItem(letter: 'L', word: '🦁 Lion'),
+    AlphabetTraceItem(letter: 'M', word: '🐒 Monkey'),
+    AlphabetTraceItem(letter: 'N', word: '🪺 Nest'),
+    AlphabetTraceItem(letter: 'O', word: '🍊 Orange'),
+    AlphabetTraceItem(letter: 'P', word: '🐧 Penguin'),
+    AlphabetTraceItem(letter: 'Q', word: '👑 Queen'),
+    AlphabetTraceItem(letter: 'R', word: '🌈 Rainbow'),
+    AlphabetTraceItem(letter: 'S', word: '☀️ Sun'),
+    AlphabetTraceItem(letter: 'T', word: '🐯 Tiger'),
+    AlphabetTraceItem(letter: 'U', word: '☂️ Umbrella'),
+    AlphabetTraceItem(letter: 'V', word: '🎻 Violin'),
+    AlphabetTraceItem(letter: 'W', word: '🐳 Whale'),
+    AlphabetTraceItem(letter: 'X', word: '🩻 X-Ray'),
+    AlphabetTraceItem(letter: 'Y', word: '🪀 Yo-Yo'),
+    AlphabetTraceItem(letter: 'Z', word: '🦓 Zebra'),
   ];
 
   static const List<Color> _penColors = [
-    Color(0xFF006689),
-    Color(0xFFFFAA1D),
-    Color(0xFFEF4444),
-    Color(0xFF10B981),
+    kPrimaryContainer,
+    kSecondaryContainer,
+    kError,
+    kTertiaryContainer,
   ];
 
-  final ScrollController _letterScrollController = ScrollController();
-
   int _currentIndex = 0;
-  String _gradeMode = 'playgroup'; // 'playgroup' | 'kindergarten'
-  int _stars = 0;
-  int _badgesWon = 0;
+  TracingMode _currentMode = TracingMode.playgroup;
+  TracingMode? _allowedStarMode;
+  int _totalStars = 0;
   int? _resolvedChildId;
-  Color _penColor = _penColors[0];
-  final List<_InkStroke> _strokes = [];
-  final Set<String> _awardedPracticeKeys = <String>{};
-  Size _canvasSize = const Size(340, 260);
+  Color _currentColor = kPrimaryContainer;
+  TraceStroke? _activeStroke;
+  Size _canvasSize = const Size(340, 220);
 
-  String? _bannerMessage;
-  String? _bannerBadge;
-  bool _bannerSuccess = true;
-  int _bannerAnimationKey = 0;
+  String? _feedbackMessage;
+  bool _feedbackIsSuccess = false;
+
+  final Map<TracingMode, Map<String, List<TraceStroke>>> _strokeHistory = {
+    TracingMode.playgroup: {},
+    TracingMode.kindergarten: {},
+  };
+
+  List<TraceStroke> get _currentStrokes {
+    final letter = _alphabetData[_currentIndex].letter;
+    return _strokeHistory[_currentMode]!.putIfAbsent(letter, () => []);
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadChildAndStars();
+    _initModeFromProfile();
+    _loadSavedStarsAndSettings();
   }
 
-  @override
-  void didUpdateWidget(covariant WritingTracingPadScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.childId != widget.childId) {
-      _awardedPracticeKeys.clear();
-      _strokes.clear();
-      _bannerMessage = null;
-      _bannerBadge = null;
-      _loadChildAndStars();
+  void _initModeFromProfile() {
+    final cls = (widget.childClass ?? '').toLowerCase();
+    final age = (widget.childAge ?? '').trim();
+
+    if (cls.contains('kindergarten') ||
+        cls.contains('kg') ||
+        age == '4.5' ||
+        age == '5') {
+      _currentMode = TracingMode.kindergarten;
+      _allowedStarMode = TracingMode.kindergarten;
+    } else if (cls.contains('playgroup') ||
+        cls.contains('pg') ||
+        age == '3' ||
+        age == '3.5') {
+      _currentMode = TracingMode.playgroup;
+      _allowedStarMode = TracingMode.playgroup;
+    } else {
+      _currentMode = TracingMode.playgroup;
+      _allowedStarMode = TracingMode.playgroup;
     }
   }
 
-  @override
-  void dispose() {
-    _letterScrollController.dispose();
-    super.dispose();
-  }
-
-  _LetterEntry get _currentEntry => _lettersData[_currentIndex];
-
-  Future<void> _loadChildAndStars() async {
+  Future<int> _ensureChildId() async {
+    if (_resolvedChildId != null && _resolvedChildId! > 0) {
+      return _resolvedChildId!;
+    }
     try {
-      await DatabaseHelper.instance.database;
-      final int childId =
+      final id =
           await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
-      final report = await DatabaseHelper.instance.getReportForChild(childId);
-      if (!mounted) return;
-      setState(() {
-        _resolvedChildId = childId;
-        _stars = report.totalStars;
-        _badgesWon = report.badgesWon;
-      });
-    } catch (e) {
-      debugPrint('WritingTracing load stars error: $e');
-      if (!mounted) return;
-      setState(() {
-        _stars = 0;
-        _badgesWon = 0;
-      });
-    }
-  }
-
-  List<_SlotTarget> _buildSlots(Size size, String gradeMode) {
-    const rows = 2;
-    const rowPaddingTop = 22.0;
-    final rowHeight = (size.height - rowPaddingTop * 2) / rows;
-    final lineGap = (rowHeight - 24.0) / 3.0;
-    final cols = size.width > 340 ? 4 : 3;
-    final usableWidth = size.width - 48.0;
-    final step = usableWidth / cols;
-
-    final slots = <_SlotTarget>[];
-    for (int r = 0; r < rows; r++) {
-      final topY = rowPaddingTop + r * rowHeight;
-      final y1 = topY;
-      final yMax =
-          gradeMode == 'playgroup' ? topY + lineGap * 2.0 : topY + lineGap * 3.0;
-      final slotHeight = (yMax - y1).clamp(24.0, rowHeight);
-
-      for (int c = 0; c < cols; c++) {
-        final cx = 24.0 + step * c + step / 2.0;
-        final cy = y1 + slotHeight / 2.0;
-        final rect = Rect.fromCenter(
-          center: Offset(cx, cy),
-          width: (step * 0.78).clamp(26.0, 72.0),
-          height: (slotHeight * 0.92).clamp(24.0, 80.0),
-        );
-        slots.add(
-          _SlotTarget(
-            row: r,
-            col: c,
-            center: Offset(cx, cy),
-            bounds: rect,
-          ),
-        );
+      if (id > 0) {
+        _resolvedChildId = id;
+        return id;
       }
-    }
-    return slots;
+    } catch (_) {}
+    final fallbackId = widget.childId ?? 1;
+    _resolvedChildId = fallbackId;
+    return fallbackId;
   }
 
-  double _strokeLength(List<Offset> pts) {
-    double total = 0;
-    for (int i = 1; i < pts.length; i++) {
-      final dx = pts[i].dx - pts[i - 1].dx;
-      final dy = pts[i].dy - pts[i - 1].dy;
-      final sq = dx * dx + dy * dy;
-      if (sq > 0) {
-        total += _sqrtPositive(sq);
-      }
-    }
-    return total;
-  }
-
-  _TracingCheckResult _checkAllSlotsTraced() {
-    final slots = _buildSlots(_canvasSize, _gradeMode);
-    if (slots.isEmpty) {
-      return const _TracingCheckResult(
-        allCompleted: false,
-        tracedCount: 0,
-        totalSlots: 0,
-        message: 'Please trace all letters on the pad first.',
-      );
-    }
-
-    int tracedSlots = 0;
-    for (final slot in slots) {
-      final expanded = slot.bounds.inflate(8.0);
-      int pointsInSlot = 0;
-      double lengthInSlot = 0;
-
-      for (final stroke in _strokes) {
-        final pts = stroke.points;
-        for (int i = 0; i < pts.length; i++) {
-          final p = pts[i];
-          if (expanded.contains(p)) {
-            pointsInSlot++;
-            if (i > 0 && expanded.contains(pts[i - 1])) {
-              final dx = p.dx - pts[i - 1].dx;
-              final dy = p.dy - pts[i - 1].dy;
-              final sq = dx * dx + dy * dy;
-              if (sq > 0) {
-                lengthInSlot += _sqrtPositive(sq);
-              }
-            }
-          }
-        }
-      }
-
-      // A slot counts as traced when the child draws meaningful ink over it
-      if (pointsInSlot >= 4 && lengthInSlot >= 16.0) {
-        tracedSlots++;
-      }
-    }
-
-    // Also ensure total stroke length is substantial for full pad completion
-    double overallLength = 0;
-    for (final s in _strokes) {
-      overallLength += _strokeLength(s.points);
-    }
-
-    final bool completed =
-        tracedSlots >= slots.length && overallLength >= slots.length * 18.0;
-
-    if (!completed) {
-      return _TracingCheckResult(
-        allCompleted: false,
-        tracedCount: tracedSlots,
-        totalSlots: slots.length,
-        message:
-            'Complete all letters ($tracedSlots/${slots.length} traced) before saving!',
-      );
-    }
-
-    return _TracingCheckResult(
-      allCompleted: true,
-      tracedCount: tracedSlots,
-      totalSlots: slots.length,
-    );
-  }
-
-  double _sqrtPositive(double value) {
-    if (value <= 0) return 0;
-    double x = value;
-    for (int i = 0; i < 12; i++) {
-      x = 0.5 * (x + value / x);
-    }
-    return x;
-  }
-
-  Future<void> _saveTracingProgressToDb(_LetterEntry entry) async {
-    final String practiceKey = '${_gradeMode}_${entry.letter}';
-    final bool alreadyAwardedInSession =
-        _awardedPracticeKeys.contains(practiceKey);
-
+  Future<void> _loadSavedStarsAndSettings() async {
     try {
-      await DatabaseHelper.instance.database;
-      final int childId = _resolvedChildId ??
-          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
-      _resolvedChildId = childId;
+      await AppSettingsController.loadFromDatabase();
+    } catch (_) {}
+    try {
+      final childId = await _ensureChildId();
+      final dbStars = await DatabaseHelper.instance.getStars(childId: childId);
+      if (mounted) {
+        setState(() => _totalStars = dbStars);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _savePermanentStars({
+    required String letter,
+    required String modeName,
+    required int starsAwarded,
+    required int expectedTotalAfterAward,
+  }) async {
+    try {
+      final childId = await _ensureChildId();
+      final sectionGrade = modeName == 'kindergarten' ? 'kg' : 'pg';
+      final uniqueModuleKey =
+          'tracing_${letter.toLowerCase()}_${DateTime.now().millisecondsSinceEpoch}';
 
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
-        moduleName: 'writing_tracing_$practiceKey',
+        moduleName: uniqueModuleKey,
         subjectKey: 'english',
-        starsEarned: alreadyAwardedInSession ? 0 : 10,
+        starsEarned: starsAwarded,
         completedLessons: 1,
-        totalLessons: _lettersData.length,
+        totalLessons: _alphabetData.length,
         minutesSpent: 1,
+        sectionGrade: sectionGrade,
       );
 
-      if (!alreadyAwardedInSession) {
-        _awardedPracticeKeys.add(practiceKey);
+      final dbStars = await DatabaseHelper.instance.getStars(childId: childId);
+      final finalTotal =
+          dbStars >= expectedTotalAfterAward ? dbStars : expectedTotalAfterAward;
+
+      await DatabaseHelper.instance.updateStars(
+        finalTotal,
+        childId: childId,
+      );
+
+      if (mounted) {
+        setState(() => _totalStars = finalTotal);
       }
-
-      final updatedReport =
-          await DatabaseHelper.instance.getReportForChild(childId);
-
-      if (!mounted) return;
-      setState(() {
-        _stars = updatedReport.totalStars;
-        _badgesWon = updatedReport.badgesWon;
-        _bannerAnimationKey++;
-        _bannerSuccess = true;
-        _bannerMessage = alreadyAwardedInSession
-            ? 'All letters traced! Already saved for ${entry.letter}.'
-            : 'All letters completed! Well Done! +10 ⭐';
-        _bannerBadge = _badgesWon > 0
-            ? '🏅 $_badgesWon Badge${_badgesWon > 1 ? 's' : ''}'
-            : 'Saved!';
-      });
-
-      widget.onStarsSaved?.call(_stars);
-    } catch (e) {
-      debugPrint('WritingTracing save progress error: $e');
-      if (!mounted) return;
-      setState(() {
-        _bannerAnimationKey++;
-        _bannerSuccess = false;
-        _bannerMessage = 'Could not save progress right now. Please try again.';
-        _bannerBadge = 'Retry';
-      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _totalStars = expectedTotalAfterAward);
+      }
     }
   }
 
   void _selectLetter(int idx) {
-    final normalized = (idx + _lettersData.length) % _lettersData.length;
     setState(() {
-      _currentIndex = normalized;
-      _strokes.clear();
-      _bannerMessage = null;
-      _bannerBadge = null;
-    });
-
-    if (_letterScrollController.hasClients) {
-      final targetOffset = (normalized * 56.0) - 90.0;
-      _letterScrollController.animateTo(
-        targetOffset.clamp(
-          0.0,
-          _letterScrollController.position.maxScrollExtent,
-        ),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-    }
-  }
-
-  void _prevLetter() => _selectLetter(_currentIndex - 1);
-
-  void _nextLetter() => _selectLetter(_currentIndex + 1);
-
-  void _setGradeMode(String mode) {
-    setState(() {
-      _gradeMode = mode;
-      _strokes.clear();
-      _bannerMessage = null;
-      _bannerBadge = null;
+      _currentIndex = idx;
+      _feedbackMessage = null;
     });
   }
 
-  void _onPanStart(DragStartDetails details) {
-    setState(() {
-      _bannerMessage = null;
-      _bannerBadge = null;
-      _strokes.add(
-        _InkStroke(
-          color: _penColor,
-          points: [details.localPosition],
-        ),
-      );
-    });
+  void _prevLetter() {
+    _selectLetter(
+      (_currentIndex - 1 + _alphabetData.length) % _alphabetData.length,
+    );
   }
 
-  void _onPanUpdate(DragUpdateDetails details) {
-    if (_strokes.isEmpty) return;
+  void _nextLetter() {
+    _selectLetter((_currentIndex + 1) % _alphabetData.length);
+  }
+
+  void _setMode(TracingMode mode) {
     setState(() {
-      _strokes.last.points.add(details.localPosition);
+      _currentMode = mode;
+      _feedbackMessage = null;
     });
   }
 
   void _undoStroke() {
-    if (_strokes.isEmpty) return;
-    setState(() {
-      _strokes.removeLast();
-      _bannerMessage = null;
-      _bannerBadge = null;
-    });
+    final strokes = _currentStrokes;
+    if (strokes.isNotEmpty) {
+      setState(() {
+        strokes.removeLast();
+        _feedbackMessage = null;
+      });
+    }
   }
 
   void _clearCanvas() {
+    final letter = _alphabetData[_currentIndex].letter;
     setState(() {
-      _strokes.clear();
-      _bannerMessage = null;
-      _bannerBadge = null;
+      _strokeHistory[_currentMode]![letter] = [];
+      _feedbackMessage = null;
     });
   }
 
-  Future<void> _completePractice() async {
-    final check = _checkAllSlotsTraced();
-    if (!check.allCompleted) {
+  Rect _letterCenterBox(Size size) {
+    return Rect.fromCenter(
+      center: Offset(size.width * 0.5, size.height * 0.52),
+      width: math.min(size.width * 0.55, 190),
+      height: math.min(size.height * 0.78, 175),
+    );
+  }
+
+  /// Strict validation so drawn strokes match ONLY the selected letter in both modes
+  bool _matchesSelectedLetter(String letter, Size size) {
+    if (size.width <= 0 || size.height <= 0 || _currentStrokes.isEmpty) {
+      return false;
+    }
+
+    final box = _letterCenterBox(size);
+    final tolerance = _currentMode == TracingMode.playgroup ? 12.0 : 16.0;
+    final insidePoints = <Offset>[];
+    int outsideCount = 0;
+
+    for (final stroke in _currentStrokes) {
+      for (final pt in stroke.points) {
+        if (box.inflate(tolerance).contains(pt)) {
+          insidePoints.add(pt);
+        } else {
+          outsideCount++;
+        }
+      }
+    }
+
+    if (insidePoints.length < 16) return false;
+    if (outsideCount > insidePoints.length * 0.25) return false;
+
+    double minX = double.infinity, maxX = -double.infinity;
+    double minY = double.infinity, maxY = -double.infinity;
+    int topHits = 0, midHits = 0, botHits = 0;
+    int leftHits = 0, centerXHits = 0, rightHits = 0;
+    int upperLeftHits = 0, lowerLeftHits = 0;
+    int upperRightHits = 0, lowerRightHits = 0;
+
+    for (final pt in insidePoints) {
+      if (pt.dx < minX) minX = pt.dx;
+      if (pt.dx > maxX) maxX = pt.dx;
+      if (pt.dy < minY) minY = pt.dy;
+      if (pt.dy > maxY) maxY = pt.dy;
+
+      final ny = ((pt.dy - box.top) / box.height).clamp(0.0, 1.0);
+      final nx = ((pt.dx - box.left) / box.width).clamp(0.0, 1.0);
+
+      if (ny < 0.34) {
+        topHits++;
+      } else if (ny <= 0.66) {
+        midHits++;
+      } else {
+        botHits++;
+      }
+
+      if (nx < 0.38) {
+        leftHits++;
+        if (ny < 0.5) {
+          upperLeftHits++;
+        } else {
+          lowerLeftHits++;
+        }
+      } else if (nx <= 0.62) {
+        centerXHits++;
+      } else {
+        rightHits++;
+        if (ny < 0.5) {
+          upperRightHits++;
+        } else {
+          lowerRightHits++;
+        }
+      }
+    }
+
+    final spanW = maxX - minX;
+    final spanH = maxY - minY;
+    if (spanW < 36 || spanH < 44) return false;
+
+    final n = insidePoints.length.toDouble();
+    final leftRatio = leftHits / n;
+    final centerRatio = centerXHits / n;
+    final rightRatio = rightHits / n;
+    final upperLeftRatio = upperLeftHits / n;
+    final lowerLeftRatio = lowerLeftHits / n;
+    final upperRightRatio = upperRightHits / n;
+    final lowerRightRatio = lowerRightHits / n;
+
+    switch (letter.toUpperCase()) {
+      case 'A':
+        return topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            leftHits > 0 &&
+            rightHits > 0 &&
+            centerXHits > 0 &&
+            rightRatio >= 0.10;
+      case 'B':
+        return leftRatio >= 0.18 &&
+            upperLeftRatio >= 0.07 &&
+            lowerLeftRatio >= 0.07 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            upperRightRatio >= 0.09 &&
+            lowerRightRatio >= 0.09;
+      case 'C':
+        return topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            leftHits > 0 &&
+            spanW >= 38 &&
+            !(upperLeftRatio >= 0.14 &&
+                lowerLeftRatio >= 0.14 &&
+                upperRightRatio >= 0.08 &&
+                lowerRightRatio >= 0.08);
+      case 'D':
+        return leftRatio >= 0.18 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            rightRatio >= 0.12;
+      case 'E':
+        return leftRatio >= 0.18 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            rightHits > 0 &&
+            upperRightRatio < 0.20 &&
+            lowerRightRatio < 0.20;
+      case 'F':
+        return leftRatio >= 0.18 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            rightHits > 0 &&
+            botHits <= (insidePoints.length * 0.10).round();
+      case 'G':
+      case 'O':
+      case 'Q':
+        return topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            leftRatio >= 0.14 &&
+            rightRatio >= 0.14 &&
+            spanW >= 40;
+      case 'H':
+        return leftRatio >= 0.16 &&
+            rightRatio >= 0.16 &&
+            midHits > 0 &&
+            topHits > 0 &&
+            botHits > 0;
+      case 'I':
+        return centerRatio >= 0.35 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            spanW < box.width * 0.65;
+      case 'J':
+        return topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            centerXHits > 0 &&
+            leftRatio < 0.35;
+      case 'K':
+        return leftRatio >= 0.18 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            rightRatio >= 0.12;
+      case 'L':
+        return leftRatio >= 0.20 &&
+            botHits > 0 &&
+            rightHits > 0 &&
+            topHits <= (insidePoints.length * 0.14).round();
+      case 'M':
+      case 'N':
+      case 'W':
+        return leftRatio >= 0.14 &&
+            rightRatio >= 0.14 &&
+            topHits > 0 &&
+            botHits > 0 &&
+            centerXHits > 0;
+      case 'P':
+        return leftRatio >= 0.20 &&
+            upperRightRatio >= 0.10 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits <= (insidePoints.length * 0.14).round();
+      case 'R':
+        return leftRatio >= 0.18 &&
+            upperRightRatio >= 0.08 &&
+            lowerRightRatio >= 0.08 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0;
+      case 'S':
+      case 'Z':
+        return topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            leftRatio >= 0.12 &&
+            rightRatio >= 0.12;
+      case 'T':
+        return topHits > 0 &&
+            centerRatio >= 0.25 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            leftRatio < 0.35 &&
+            rightRatio < 0.35;
+      case 'U':
+        return leftRatio >= 0.15 &&
+            rightRatio >= 0.15 &&
+            botHits > 0 &&
+            midHits > 0 &&
+            topHits > 0;
+      case 'V':
+      case 'Y':
+        return leftRatio >= 0.12 &&
+            rightRatio >= 0.12 &&
+            topHits > 0 &&
+            botHits > 0 &&
+            centerXHits > 0;
+      case 'X':
+        return leftRatio >= 0.14 &&
+            rightRatio >= 0.14 &&
+            centerRatio >= 0.14 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0;
+      default:
+        return true;
+    }
+  }
+
+  /// Checks coverage across both horizontal and vertical zones of the single center letter
+  int _computeLetterCoverageScore(Size size) {
+    if (size.width <= 0 || size.height <= 0 || _currentStrokes.isEmpty) {
+      return 0;
+    }
+
+    final centerBox = _letterCenterBox(size);
+
+    final cells = <String>{};
+    double minX = double.infinity;
+    double maxX = -double.infinity;
+    double minY = double.infinity;
+    double maxY = -double.infinity;
+
+    for (final stroke in _currentStrokes) {
+      for (final pt in stroke.points) {
+        if (centerBox.inflate(24).contains(pt)) {
+          final gx = ((pt.dx - centerBox.left) / 22).floor();
+          final gy = ((pt.dy - centerBox.top) / 22).floor();
+          cells.add('$gx,$gy');
+          if (pt.dx < minX) minX = pt.dx;
+          if (pt.dx > maxX) maxX = pt.dx;
+          if (pt.dy < minY) minY = pt.dy;
+          if (pt.dy > maxY) maxY = pt.dy;
+        }
+      }
+    }
+
+    final hasHorizontalSpan = (maxX - minX) >= 36;
+    final hasVerticalSpan = (maxY - minY) >= 40;
+    final baseScore = math.min(100, (cells.length * 10).round());
+
+    if (cells.length >= 4 && (hasHorizontalSpan || hasVerticalSpan)) {
+      return math.max(80, baseScore);
+    }
+    return baseScore;
+  }
+
+  Future<void> _validateAndSave() async {
+    final activeItem = _alphabetData[_currentIndex];
+    final bool eligibleForStars =
+        _allowedStarMode == null || _allowedStarMode == _currentMode;
+
+    final strokes = _currentStrokes;
+    double totalLength = 0.0;
+    for (final stroke in strokes) {
+      for (int i = 1; i < stroke.points.length; i++) {
+        totalLength += (stroke.points[i] - stroke.points[i - 1]).distance;
+      }
+    }
+
+    final coverage = _computeLetterCoverageScore(_canvasSize);
+    final hasMinimumTrace =
+        strokes.isNotEmpty && totalLength >= 90.0 && coverage >= 50;
+
+    if (!hasMinimumTrace) {
       setState(() {
-        _bannerAnimationKey++;
-        _bannerSuccess = false;
-        _bannerMessage = check.message ??
-            'Please trace all letters on the pad before saving!';
-        _bannerBadge = '${check.tracedCount}/${check.totalSlots}';
+        _feedbackIsSuccess = false;
+        _feedbackMessage =
+            'Trace the letter "${activeItem.letter}" (up-down & across) before tapping Save / Done!';
       });
       return;
     }
 
-    await _saveTracingProgressToDb(_currentEntry);
+    final letterMatches = _matchesSelectedLetter(activeItem.letter, _canvasSize);
+    if (!letterMatches) {
+      setState(() {
+        _feedbackIsSuccess = false;
+        _feedbackMessage =
+            'Letter mismatch! Please select and trace "${activeItem.letter}" accurately to earn stars.';
+      });
+      return;
+    }
+
+    if (!eligibleForStars) {
+      setState(() {
+        _feedbackIsSuccess = true;
+        _feedbackMessage =
+            'Practice saved! Stars only count in your assigned age/class section.';
+      });
+      return;
+    }
+
+    const int awarded = 10;
+    final int nextTotal = _totalStars + awarded;
+
+    setState(() {
+      _totalStars = nextTotal;
+      _feedbackIsSuccess = true;
+      _feedbackMessage =
+          'Great job tracing "${activeItem.letter}"! +10 ⭐ awarded!';
+    });
+
+    await _savePermanentStars(
+      letter: activeItem.letter,
+      modeName:
+          _currentMode == TracingMode.playgroup ? 'playgroup' : 'kindergarten',
+      starsAwarded: awarded,
+      expectedTotalAfterAward: nextTotal,
+    );
+  }
+
+  void _onPanStart(DragStartDetails details) {
+    final pos = details.localPosition;
+    if (pos.dx < 0 ||
+        pos.dy < 0 ||
+        pos.dx > _canvasSize.width ||
+        pos.dy > _canvasSize.height) {
+      return;
+    }
+    setState(() {
+      _activeStroke = TraceStroke(color: _currentColor, points: [pos]);
+      _currentStrokes.add(_activeStroke!);
+      _feedbackMessage = null;
+    });
+  }
+
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (_activeStroke == null) return;
+    final pos = Offset(
+      details.localPosition.dx.clamp(0.0, _canvasSize.width),
+      details.localPosition.dy.clamp(0.0, _canvasSize.height),
+    );
+    setState(() {
+      _activeStroke!.points.add(pos);
+    });
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    setState(() {
+      _activeStroke = null;
+    });
+  }
+
+  void _onPanCancel() {
+    setState(() {
+      _activeStroke = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final isPlayGroup = _gradeMode == 'playgroup';
-    final entry = _currentEntry;
-    final slots = _buildSlots(_canvasSize, _gradeMode);
-    final tracedNow = _checkAllSlotsTraced().tracedCount;
+    final activeItem = _alphabetData[_currentIndex];
+    final coverage = _computeLetterCoverageScore(_canvasSize);
 
     return Scaffold(
-      backgroundColor: _bgSurface,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 448),
-          child: Scaffold(
-            backgroundColor: _bgSurface,
-            appBar: AppBar(
-              backgroundColor: _bgSurface,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              leadingWidth: 64,
-              leading: Padding(
-                padding: const EdgeInsets.only(left: 14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => Navigator.maybePop(context),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      color: _cardWhite,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x14006689),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(Icons.arrow_back,
-                        color: _primary, size: 22),
-                  ),
-                ),
-              ),
-              titleSpacing: 4,
-              title: const Row(
-                mainAxisSize: MainAxisSize.min,
+      backgroundColor: kSurface,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 448),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.edit, color: _primaryContainer, size: 21),
-                  SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      'Writing & Tracing',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        color: _primary,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _CircleActionButton(
+                        icon: Icons.arrow_back,
+                        backgroundColor: kSurfaceContainerLowest,
+                        iconColor: kPrimary,
+                        onTap: () => Navigator.of(context).maybePop(),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 14),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: _secondaryFixed,
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x40FFAA1D),
-                          blurRadius: 14,
-                          offset: Offset(0, 6),
+                      const Text(
+                        'Writing & Tracing',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: kPrimary,
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$_stars',
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: kSecondaryFixed,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$_totalStars ⭐',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: _onSecondaryFixed,
+                            color: kOnSecondaryFixed,
                           ),
                         ),
-                        const SizedBox(width: 3),
-                        const Text('⭐', style: TextStyle(fontSize: 13)),
-                        if (_badgesWon > 0) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            '🏅$_badgesWon',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _onSecondaryFixed,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-            body: SafeArea(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  // Grade Tab Switcher
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: _cardWhite,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: _surfaceContainer, width: 2),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x12006689),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ModePillButton(
+                          label: 'Play Group (3-4)',
+                          isSelected: _currentMode == TracingMode.playgroup,
+                          onTap: () => _setMode(TracingMode.playgroup),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ModePillButton(
+                          label: 'Kindergarten (4-5)',
+                          isSelected: _currentMode == TracingMode.kindergarten,
+                          onTap: () => _setMode(TracingMode.kindergarten),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: kSurfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: kSurfaceContainer, width: 1.5),
                     ),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => _setGradeMode('playgroup'),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              constraints: const BoxConstraints(minHeight: 46),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: isPlayGroup
-                                    ? _primaryContainer
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'Play Group (3-4)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: isPlayGroup
-                                      ? Colors.white
-                                      : _onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ),
+                        _CircleActionButton(
+                          icon: Icons.chevron_left,
+                          size: 38,
+                          iconSize: 20,
+                          backgroundColor: kSurfaceContainerLow,
+                          iconColor: kPrimary,
+                          hasShadow: false,
+                          onTap: _prevLetter,
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => _setGradeMode('kindergarten'),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              constraints: const BoxConstraints(minHeight: 46),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: !isPlayGroup
-                                    ? _primaryContainer
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'Kindergarten (4-5)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: !isPlayGroup
-                                      ? Colors.white
-                                      : _onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Reference Card
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: _cardWhite,
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: _surfaceContainer, width: 2),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x12006689),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
+                        const SizedBox(width: 8),
                         Container(
-                          width: 58,
-                          height: 58,
-                          alignment: Alignment.center,
+                          width: 44,
+                          height: 44,
                           decoration: BoxDecoration(
-                            color: _primaryFixed,
-                            borderRadius: BorderRadius.circular(16),
+                            color: kPrimaryFixed,
+                            borderRadius: BorderRadius.circular(12),
                           ),
+                          alignment: Alignment.center,
                           child: Text(
-                            entry.letter,
+                            activeItem.letter,
                             style: const TextStyle(
-                              fontSize: 26,
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
-                              color: _primary,
+                              color: kOnPrimaryFixed,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    entry.emoji,
-                                    style: const TextStyle(fontSize: 20),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      entry.word,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                        color: _primary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
                               Text(
-                                isPlayGroup
-                                    ? 'Trace all dotted letters on the pad!'
-                                    : 'Write all letters across the four lines!',
+                                activeItem.word,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: _onSurfaceVariant,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: kOnSurface,
+                                ),
+                              ),
+                              Text(
+                                _currentMode == TracingMode.playgroup
+                                    ? 'Trace the dotted letter!'
+                                    : 'Write on the 4 lines!',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: kOnSurfaceVariant,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: _prevLetter,
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: const BoxDecoration(
-                              color: _surfaceContainer,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.chevron_left,
-                              color: _primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(999),
+                        const SizedBox(width: 8),
+                        _CircleActionButton(
+                          icon: Icons.chevron_right,
+                          size: 38,
+                          iconSize: 20,
+                          backgroundColor: kSurfaceContainerLow,
+                          iconColor: kPrimary,
+                          hasShadow: false,
                           onTap: _nextLetter,
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: const BoxDecoration(
-                              color: _surfaceContainer,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.chevron_right,
-                              color: _primary,
-                            ),
-                          ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-
-                  // A - Z Horizontal Letter Selector
+                  const SizedBox(height: 8),
                   SizedBox(
-                    height: 52,
+                    height: 40,
                     child: ListView.separated(
-                      controller: _letterScrollController,
                       scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      itemCount: _lettersData.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemCount: _alphabetData.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
                       itemBuilder: (context, idx) {
-                        final isSelected = idx == _currentIndex;
+                        final isActive = idx == _currentIndex;
                         return GestureDetector(
                           onTap: () => _selectLetter(idx),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            width: 46,
-                            height: 46,
-                            alignment: Alignment.center,
+                          child: Container(
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: isSelected
-                                  ? _secondaryContainer
-                                  : _cardWhite,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isSelected
-                                    ? _secondaryContainer
-                                    : _surfaceContainerHigh,
-                                width: 2,
-                              ),
+                              color: isActive
+                                  ? kPrimaryContainer
+                                  : kSurfaceContainerLowest,
+                              shape: BoxShape.circle,
+                              border: isActive
+                                  ? null
+                                  : Border.all(
+                                      color: kSurfaceContainerHigh,
+                                      width: 1.5,
+                                    ),
                             ),
+                            alignment: Alignment.center,
                             child: Text(
-                              _lettersData[idx].letter,
+                              _alphabetData[idx].letter,
                               style: TextStyle(
-                                fontSize: 16,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: isSelected
-                                    ? _onSecondaryFixed
-                                    : _primary,
+                                color: isActive ? Colors.white : kOnSurface,
                               ),
                             ),
                           ),
@@ -804,326 +839,208 @@ class _WritingTracingPadScreenState extends State<WritingTracingPadScreen> {
                       },
                     ),
                   ),
-
-                  // Completion / Feedback Banner
-                  if (_bannerMessage != null) ...[
-                    const SizedBox(height: 12),
-                    TweenAnimationBuilder<double>(
-                      key: ValueKey(_bannerAnimationKey),
-                      tween: Tween(begin: 0.9, end: 1.0),
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutBack,
-                      builder: (context, scale, child) => Transform.scale(
-                        scale: scale,
-                        child: child,
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: kSurfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(24),
+                        border:
+                            Border.all(color: kSurfaceContainer, width: 1.5),
                       ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: _bannerSuccess
-                              ? _tertiaryFixed
-                              : _secondaryFixed,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [
-                            BoxShadow(
-                              color: _bannerSuccess
-                                  ? const Color(0x5973FDA3)
-                                  : const Color(0x59FFB958),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _bannerSuccess
-                                        ? Icons.check_circle
-                                        : Icons.info,
-                                    size: 22,
-                                    color: _bannerSuccess
-                                        ? _tertiary
-                                        : _onSecondaryFixed,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      _bannerMessage!,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
-                                        color: _bannerSuccess
-                                            ? _tertiary
-                                            : _onSecondaryFixed,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _bannerBadge ?? '',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: _bannerSuccess
-                                    ? _tertiary
-                                    : _onSecondaryFixed,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 14),
-
-                  // Interactive Four-Line Writing & Tracing Canvas Card
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: _cardWhite,
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: _surfaceContainer, width: 2),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x12006689),
-                          blurRadius: 24,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Row(
+                      child: Column(
+                        children: [
+                          Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: _primaryFixed,
+                                  color: kPrimaryFixed,
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  isPlayGroup
-                                      ? 'Dotted Tracing Mode'
-                                      : 'Four-Line Tracing Mode',
+                                  _currentMode == TracingMode.playgroup
+                                      ? 'Dotted Letter Guide'
+                                      : '4-Line Writing Pad',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: _primary,
+                                    color: kOnPrimaryFixed,
                                   ),
                                 ),
                               ),
-                              Text(
-                                'Traced: $tracedNow/${slots.length}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: _onSurfaceVariant,
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: kSurfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Letter: ${activeItem.letter} • $coverage%',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: kPrimary,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Canvas
-                        Container(
-                          height: 260,
-                          decoration: BoxDecoration(
-                            color: _bgSurface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: _surfaceContainerHigh,
-                              width: 2,
-                            ),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
+                          const SizedBox(height: 8),
+                          Expanded(
                             child: LayoutBuilder(
                               builder: (context, constraints) {
                                 _canvasSize = Size(
                                   constraints.maxWidth,
                                   constraints.maxHeight,
                                 );
-                                return GestureDetector(
-                                  onPanStart: _onPanStart,
-                                  onPanUpdate: _onPanUpdate,
-                                  child: CustomPaint(
-                                    size: Size(
-                                      constraints.maxWidth,
-                                      constraints.maxHeight,
+                                return Container(
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: kSurface,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: kSurfaceContainerHigh,
+                                      width: 1.5,
                                     ),
-                                    painter: _FourLineNotebookPainter(
-                                      letter: entry.letter,
-                                      isPlayGroup: isPlayGroup,
-                                      strokes: _strokes,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onPanStart: _onPanStart,
+                                      onPanUpdate: _onPanUpdate,
+                                      onPanEnd: _onPanEnd,
+                                      onPanCancel: _onPanCancel,
+                                      child: CustomPaint(
+                                        size: _canvasSize,
+                                        painter: _SingleLetterTracingPainter(
+                                          letter: activeItem.letter,
+                                          mode: _currentMode,
+                                          strokes: List.of(_currentStrokes),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 );
                               },
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Color Picker + Undo & Clear Controls
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          runAlignment: WrapAlignment.center,
-                          spacing: 10,
-                          runSpacing: 10,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: _penColors.map((color) {
-                                final selected = _penColor == color;
-                                return GestureDetector(
-                                  onTap: () =>
-                                      setState(() => _penColor = color),
-                                  child: AnimatedScale(
-                                    scale: selected ? 1.1 : 1.0,
-                                    duration:
-                                        const Duration(milliseconds: 140),
-                                    child: Container(
-                                      margin: const EdgeInsets.only(right: 8),
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: color,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: selected
-                                              ? _primaryFixed
-                                              : _surfaceContainerHigh,
-                                          width: selected ? 4 : 2,
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: List.generate(_penColors.length, (i) {
+                                  final color = _penColors[i];
+                                  final isSelected = _currentColor == color;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: GestureDetector(
+                                      onTap: () =>
+                                          setState(() => _currentColor = color),
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: color,
+                                          shape: BoxShape.circle,
+                                          border: isSelected
+                                              ? Border.all(
+                                                  color: kPrimaryFixed,
+                                                  width: 3,
+                                                )
+                                              : null,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: _undoStroke,
-                                  child: Container(
-                                    constraints:
-                                        const BoxConstraints(minHeight: 42),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: _surfaceContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.undo,
-                                            size: 17, color: _primary),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Undo',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: _primary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: _clearCanvas,
-                                  child: Container(
-                                    constraints:
-                                        const BoxConstraints(minHeight: 42),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: _surfaceContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.delete,
-                                            size: 17,
-                                            color: _onSurfaceVariant),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Clear',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: _onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Primary Done / Save Button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _secondaryContainer,
-                              foregroundColor: _onSecondaryFixed,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
+                                  );
+                                }),
                               ),
-                            ),
-                            onPressed: _completePractice,
-                            child: const Text(
-                              'Done / Save ⭐',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                              Row(
+                                children: [
+                                  _CompactActionChip(
+                                    icon: Icons.undo,
+                                    label: 'Undo',
+                                    color: kPrimary,
+                                    onTap: _undoStroke,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  _CompactActionChip(
+                                    icon: Icons.delete_outline,
+                                    label: 'Clear',
+                                    color: kError,
+                                    onTap: _clearCanvas,
+                                  ),
+                                ],
                               ),
-                            ),
+                            ],
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-
-                  const SizedBox(height: 18),
-                  const Center(
-                    child: Text(
-                      '♡ 100% Safe • Ad-Free Kids Zone • WonderKids v2.4',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: _onSurfaceVariant,
+                  if (_feedbackMessage != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _feedbackIsSuccess
+                            ? kTertiaryFixed
+                            : kErrorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _feedbackMessage!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _feedbackIsSuccess
+                              ? kOnTertiaryFixed
+                              : kOnErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: _validateAndSave,
+                    child: Container(
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: kSecondaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: kSecondary,
+                            offset: Offset(0, 4),
+                            blurRadius: 0,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        'Save / Done ⭐',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: kOnSecondaryFixed,
+                        ),
                       ),
                     ),
                   ),
@@ -1137,140 +1054,291 @@ class _WritingTracingPadScreenState extends State<WritingTracingPadScreen> {
   }
 }
 
-class _FourLineNotebookPainter extends CustomPainter {
-  final String letter;
-  final bool isPlayGroup;
-  final List<_InkStroke> strokes;
+class _CircleActionButton extends StatelessWidget {
+  final IconData icon;
+  final Color backgroundColor;
+  final Color iconColor;
+  final VoidCallback onTap;
+  final bool hasShadow;
+  final double size;
+  final double iconSize;
 
-  const _FourLineNotebookPainter({
+  const _CircleActionButton({
+    required this.icon,
+    required this.backgroundColor,
+    required this.iconColor,
+    required this.onTap,
+    this.hasShadow = true,
+    this.size = 42,
+    this.iconSize = 22,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          shape: BoxShape.circle,
+          boxShadow: hasShadow
+              ? [
+                  BoxShadow(
+                    color: const Color(0xFF006689).withValues(alpha: 0.07),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Icon(icon, color: iconColor, size: iconSize),
+      ),
+    );
+  }
+}
+
+class _ModePillButton extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _ModePillButton({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color:
+              isSelected ? const Color(0xFF006689) : const Color(0xFFFFFFFF),
+          borderRadius: BorderRadius.circular(999),
+          border: isSelected
+              ? null
+              : Border.all(color: const Color(0xFFEAE8E2), width: 1.5),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: isSelected ? Colors.white : const Color(0xFF1B1C19),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactActionChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _CompactActionChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F3EE),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SingleLetterTracingPainter extends CustomPainter {
+  final String letter;
+  final TracingMode mode;
+  final List<TraceStroke> strokes;
+
+  _SingleLetterTracingPainter({
     required this.letter,
-    required this.isPlayGroup,
+    required this.mode,
     required this.strokes,
   });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final topY = h * 0.22;
+    final guideH = h * 0.56;
+    final lines = [
+      (y: topY, color: const Color(0xFFBFC8CE), dashed: false),
+      (y: topY + guideH * 0.33, color: const Color(0xFF87CFF7), dashed: true),
+      (y: topY + guideH * 0.66, color: const Color(0xFF87CFF7), dashed: true),
+      (y: topY + guideH, color: const Color(0xFFBFC8CE), dashed: false),
+    ];
+
+    for (final line in lines) {
+      final paint = Paint()
+        ..color = line.color
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke;
+
+      if (!line.dashed) {
+        canvas.drawLine(Offset(14, line.y), Offset(w - 14, line.y), paint);
+      } else {
+        _drawDashedLine(
+          canvas,
+          Offset(14, line.y),
+          Offset(w - 14, line.y),
+          paint,
+          dashWidth: 6,
+          dashSpace: 6,
+        );
+      }
+    }
+
+    final double fontSize = math.min(w * 0.45, h * 0.62).clamp(90.0, 155.0);
+    final center = Offset(w * 0.5, h * 0.52);
+
+    if (mode == TracingMode.playgroup) {
+      final outlinePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0
+        ..color = const Color(0xFF64748B);
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: letter,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            foreground: outlinePaint,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final glyphRect = Rect.fromCenter(
+        center: center,
+        width: tp.width,
+        height: tp.height,
+      );
+      tp.paint(canvas, glyphRect.topLeft);
+
+      final dotGapPaint = Paint()
+        ..color = const Color(0xFFFBF9F3)
+        ..strokeWidth = 3.2;
+      for (double y = glyphRect.top; y <= glyphRect.bottom; y += 10) {
+        canvas.drawLine(
+          Offset(glyphRect.left - 4, y),
+          Offset(glyphRect.right + 4, y),
+          dotGapPaint,
+        );
+      }
+    } else {
+      final faintGuidePainter = TextPainter(
+        text: TextSpan(
+          text: letter,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFFE2E8F0),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      faintGuidePainter.paint(
+        canvas,
+        Offset(
+          center.dx - faintGuidePainter.width / 2,
+          center.dy - faintGuidePainter.height / 2,
+        ),
+      );
+    }
+
+    for (final stroke in strokes) {
+      if (stroke.points.isEmpty) continue;
+      final paint = Paint()
+        ..color = stroke.color
+        ..strokeWidth = 9.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+
+      if (stroke.points.length == 1) {
+        canvas.drawCircle(
+          stroke.points.first,
+          4.5,
+          Paint()..color = stroke.color,
+        );
+      } else {
+        final path = Path()
+          ..moveTo(stroke.points.first.dx, stroke.points.first.dy);
+        for (int i = 1; i < stroke.points.length; i++) {
+          path.lineTo(stroke.points[i].dx, stroke.points[i].dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
 
   void _drawDashedLine(
     Canvas canvas,
     Offset start,
     Offset end,
     Paint paint, {
-    double dashLength = 5.0,
-    double gapLength = 5.0,
+    double dashWidth = 6,
+    double dashSpace = 6,
   }) {
-    final totalDx = end.dx - start.dx;
-    final totalDy = end.dy - start.dy;
-    double distance = 0;
-    while (distance < totalDx) {
-      final segmentEnd = (distance + dashLength).clamp(0.0, totalDx);
+    final totalDist = (end - start).distance;
+    if (totalDist <= 0) return;
+    final dir = (end - start) / totalDist;
+    double current = 0.0;
+    while (current < totalDist) {
+      final segEnd = math.min(current + dashWidth, totalDist);
       canvas.drawLine(
-        Offset(start.dx + distance, start.dy),
-        Offset(start.dx + segmentEnd, end.dy),
+        start + dir * current,
+        start + dir * segEnd,
         paint,
       );
-      distance += dashLength + gapLength;
+      current += dashWidth + dashSpace;
     }
   }
 
   @override
-  void paint(Canvas canvas, Size size) {
-    const rows = 2;
-    const rowPaddingTop = 22.0;
-    final rowHeight = (size.height - rowPaddingTop * 2) / rows;
-    final lineGap = (rowHeight - 24.0) / 3.0;
-
-    for (int r = 0; r < rows; r++) {
-      final topY = rowPaddingTop + r * rowHeight;
-      final y1 = topY;
-      final y2 = topY + lineGap;
-      final y3 = topY + lineGap * 2.0;
-      final y4 = topY + lineGap * 3.0;
-
-      // Line 1: Top red line
-      final topRedPaint = Paint()
-        ..color = const Color(0xFFEF4444)
-        ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(12, y1), Offset(size.width - 12, y1), topRedPaint);
-
-      // Line 2: Middle dashed blue line
-      final midBluePaint = Paint()
-        ..color = const Color(0xFF60A5FA)
-        ..strokeWidth = 1.5;
-      _drawDashedLine(
-        canvas,
-        Offset(12, y2),
-        Offset(size.width - 12, y2),
-        midBluePaint,
-      );
-
-      // Line 3: Baseline solid blue line
-      final baseBluePaint = Paint()
-        ..color = const Color(0xFF3B82F6)
-        ..strokeWidth = 1.75;
-      canvas.drawLine(
-          Offset(12, y3), Offset(size.width - 12, y3), baseBluePaint);
-
-      // Line 4: Bottom red descender line
-      final botRedPaint = Paint()
-        ..color = const Color(0xFFEF4444)
-        ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(12, y4), Offset(size.width - 12, y4), botRedPaint);
-
-      // Dotted tracing letters strictly inside top 3 lines (y1 to y3) in Play Group
-      if (isPlayGroup) {
-        final boxHeight = y3 - y1;
-        final fontSize = (boxHeight * 1.18).roundToDouble();
-        final count = size.width > 340 ? 4 : 3;
-        final usableWidth = size.width - 48.0;
-        final step = usableWidth / count;
-
-        for (int c = 0; c < count; c++) {
-          final cx = 24.0 + step * c + step / 2.0;
-          final tp = TextPainter(
-            text: TextSpan(
-              text: letter,
-              style: TextStyle(
-                fontSize: fontSize,
-                height: 1.0,
-                fontWeight: FontWeight.w700,
-                foreground: Paint()
-                  ..style = PaintingStyle.stroke
-                  ..strokeWidth = 2.0
-                  ..color = const Color(0xFF94A3B8),
-              ),
-            ),
-            textDirection: TextDirection.ltr,
-          )..layout();
-
-          tp.paint(
-            canvas,
-            Offset(cx - tp.width / 2.0, y1 - 2.0),
-          );
-        }
-      }
-    }
-
-    // Drawn strokes
-    for (final stroke in strokes) {
-      if (stroke.points.length < 2) continue;
-      final paint = Paint()
-        ..color = stroke.color
-        ..strokeWidth = 7.0
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke;
-
-      final path = Path()
-        ..moveTo(stroke.points.first.dx, stroke.points.first.dy);
-      for (int i = 1; i < stroke.points.length; i++) {
-        path.lineTo(stroke.points[i].dx, stroke.points[i].dy);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _FourLineNotebookPainter oldDelegate) {
-    return oldDelegate.letter != letter ||
-        oldDelegate.isPlayGroup != isPlayGroup ||
-        oldDelegate.strokes != strokes;
-  }
+  bool shouldRepaint(covariant _SingleLetterTracingPainter oldDelegate) => true;
 }

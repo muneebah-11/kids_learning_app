@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
@@ -80,11 +81,11 @@ class SurahModel {
       audioSeconds: (map['audio_seconds'] as int?) ??
           (map['audioSeconds'] as int?) ??
           30,
-      audioTag: (map['audio_tag'] ?? map['audioTag'] ?? 'Audio Recitation')
+      audioTag: (map['audio_tag'] ?? map['audioTag'] ?? 'Verse-by-Verse Pace')
           .toString(),
       rewardStars: (map['reward_stars'] as int?) ??
           (map['rewardStars'] as int?) ??
-          1,
+          2,
       assetImagePath: (map['asset_image_path'] ??
               map['assetImagePath'] ??
               (normalizedStage == 'kg'
@@ -131,23 +132,22 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   late FlutterTts flutterTts;
   List<SurahModel> activeSurahsSource = [];
 
-  // Default fallback PG aur KG surahs list
   static const List<SurahModel> defaultSurahsList = [
-    // --- PLAY GROUP (PG) ---
+    // --- PLAY GROUP (3-4) ---
     SurahModel(
       id: 1,
-      titleEn: 'Surah Al-Fatiha',
-      titleUr: 'الفاتحة',
+      titleEn: 'Surah Al-Fatihah',
+      titleUr: 'سورۃ الفاتحہ',
       subEn: 'The Opening',
-      subUr: 'الفاتحة • آغاز',
+      subUr: 'الفاتحہ • آغاز',
       versesTag: '🌟 7 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ ۝ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ مَـٰلِكِ يَوْمِ ٱلدِّينِ ۝ إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ ۝ ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ ۝ صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ ۝',
+          'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ ۝ الرَّحْمَٰنِ الرَّحِيمِ ۝ مَالِكِ يَوْمِ الدِّينِ ۝ إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ ۝ اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ ۝ صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. All praise is due to Allah, Lord of the worlds..."',
+          "In the name of Allah, the Entirely Merciful, the Especially Merciful. All praise is due to Allah, Lord of the worlds. The Entirely Merciful, the Especially Merciful. Sovereign of the Day of Recompense. It is You we worship and You we ask for help. Guide us to the straight path — the path of those upon whom You have bestowed favor, not of those who have evoked anger or of those who are astray.",
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ سب تعریفیں اللہ کے لیے ہیں..."',
-      audioSeconds: 45,
+          'شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ سب تعریفیں اللہ ہی کے لیے ہیں جو تمام جہانوں کا رب ہے۔ بڑا مہربان نہایت رحم والا ہے۔ جزا کے دن کا مالک ہے۔ ہم تیری ہی عبادت کرتے ہیں اور تجھ ہی سے مدد مانگتے ہیں۔ ہمیں سیدھا راستہ دکھا۔ ان لوگوں کا راستہ جن پر تو نے انعام کیا، نہ کہ ان کا جن پر تیرا غضب ہوا اور نہ بھٹکنے والوں کا۔',
+      audioSeconds: 40,
       audioTag: 'Verse-by-Verse Pace',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_1.png',
@@ -156,96 +156,96 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     SurahModel(
       id: 2,
       titleEn: 'Surah Al-Ikhlas',
-      titleUr: 'الإخلاص',
-      subEn: 'Purity of Faith',
-      subUr: 'الإخلاص • توحید',
+      titleUr: 'سورۃ الاخلاص',
+      subEn: 'The Sincerity',
+      subUr: 'الاخلاص • توحید',
       versesTag: '🌟 4 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ قُلْ هُوَ ٱللَّهُ أَحَدٌ ۝ ٱللَّهُ ٱلصَّمَدُ ۝ لَمْ يَلِدْ وَلَمْ يُولَدْ ۝ وَلَمْ يَكُن لَّهُۥ كُفُوًا أَحَدٌۢ ۝',
+          'قُلْ هُوَ اللَّهُ أَحَدٌ ۝ اللَّهُ الصَّمَدُ ۝ لَمْ يَلِدْ وَلَمْ يُولَدْ ۝ وَلَمْ يَكُن لَّهُ كُفُوًا أَحَدٌ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. Say, He is Allah, [who is] One..."',
+          "Say, 'He is Allah, who is One, Allah, the Eternal Refuge. He neither begets nor is born, nor is there to Him any equivalent.'",
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ کہہ دیجیے کہ وہ اللہ ایک ہے۔"',
-      audioSeconds: 30,
-      audioTag: 'Slow & Clear Kids Pace',
-      rewardStars: 1,
+          'کہہ دیجیے کہ وہ اللہ ایک ہے۔ اللہ بے نیاز ہے۔ نہ اس نے کسی کو جنا اور نہ وہ کسی سے جنا گیا۔ اور نہ کوئی اس کے برابر ہے۔',
+      audioSeconds: 24,
+      audioTag: 'Verse-by-Verse Pace',
+      rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_2.png',
       stage: 'pg',
     ),
     SurahModel(
       id: 3,
       titleEn: 'Surah Al-Kawthar',
-      titleUr: 'الكوثر',
+      titleUr: 'سورۃ الکوثر',
       subEn: 'The Abundance',
-      subUr: 'الكوثر • خیرِ کثیر',
+      subUr: 'الکوثر • خیرِ کثیر',
       versesTag: '🌟 3 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ إِنَّآ أَعْطَيْنَـٰكَ ٱلْكَوْثَرَ ۝ فَصَلِّ لِرَبِّكَ وَٱنْحَرْ ۝ إِنَّ شَانِئَكَ هُوَ ٱلْأَبْتَرُ ۝',
+          'إِنَّا أَعْطَيْنَاكَ الْكَوْثَرَ ۝ فَصَلِّ لِرَبِّكَ وَانْحَرْ ۝ إِنَّ شَانِئَكَ هُوَ الْأَبْتَرُ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. Indeed, We have granted you al-Kawthar..."',
+          'Indeed, We have granted you, [O Muhammad], al-Kawthar. So pray to your Lord and sacrifice [to Him alone]. Indeed, your enemy is the one cut off.',
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ بے شک ہم نے آپ کو کوثر عطا فرمائی۔"',
-      audioSeconds: 25,
-      audioTag: 'Short & Clear Pace',
-      rewardStars: 1,
+          'بے شک ہم نے آپ کو کوثر عطا فرمائی۔ پس اپنے رب کے لیے نماز پڑھیں اور قربانی کریں۔ بے شک آپ کا دشمن ہی بے نام و نشان ہے۔',
+      audioSeconds: 18,
+      audioTag: 'Verse-by-Verse Pace',
+      rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_3.png',
       stage: 'pg',
     ),
 
-    // --- KINDERGARTEN (KG) ---
+    // --- KINDERGARTEN (4-5) ---
     SurahModel(
       id: 4,
-      titleEn: 'Surah Ar-Rahman',
-      titleUr: 'الرحمن',
-      subEn: 'The Most Merciful',
-      subUr: 'الرحمن • رحمٰن',
+      titleEn: 'Surah Al-Falaq',
+      titleUr: 'سورۃ الفلق',
+      subEn: 'The Daybreak',
+      subUr: 'الفلق • صبح کی پناہ',
       versesTag: '🌟 5 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ ٱلرَّحْمَـٰنُ ۝ عَلَّمَ ٱلْقُرْءَانَ ۝ خَلَقَ ٱلْإِنسَـٰنَ ۝ عَلَّمَهُ ٱلْبَيَانَ ۝',
+          'قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝ مِن شَرِّ مَا خَلَقَ ۝ وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ ۝ وَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ ۝ وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. The Most Merciful. Taught the Quran..."',
+          "Say, 'I seek refuge in the Lord of daybreak, from the evil of that which He created, and from the evil of darkness when it settles, and from the evil of the blowers in knots, and from the evil of an envier when he envies.'",
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ رحمٰن نے۔ قرآن سکھایا۔ انسان کو پیدا کیا۔"',
-      audioSeconds: 40,
-      audioTag: 'Calm Verse Pauses',
+          'کہہ دیجیے میں صبح کے رب کی پناہ مانگتا ہوں۔ ہر اس چیز کے شر سے جو اس نے پیدا کی۔ اور اندھیری رات کے شر سے جب وہ چھا جائے۔ اور گرہوں میں پھونک مارنے والیوں کے شر سے۔ اور حسد کرنے والے کے شر سے جب وہ حسد کرے۔',
+      audioSeconds: 30,
+      audioTag: 'Verse-by-Verse Pace',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_1.png',
       stage: 'kg',
     ),
     SurahModel(
       id: 5,
-      titleEn: 'Surah At-Tawbah',
-      titleUr: 'التوبة',
-      subEn: 'The Repentance',
-      subUr: 'التوبة • توبہ',
-      versesTag: '🌅 4 Verses',
+      titleEn: 'Surah An-Nas',
+      titleUr: 'سورۃ الناس',
+      subEn: 'Mankind',
+      subUr: 'الناس • ربِ کائنات کی پناہ',
+      versesTag: '🌟 6 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ بَرَاءَةٌ مِّنَ ٱللَّهِ وَرَسُولِهِۥٓ إِلَى ٱلَّذِينَ عَاهَدتُّم مَّنَ ٱلْمُشْرِكِينَ ۝',
+          'قُلْ أَعُوذُ بِرَبِّ النَّاسِ ۝ مَلِكِ النَّاسِ ۝ إِلَٰهِ النَّاسِ ۝ مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ ۝ الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ ۝ مِنَ الْجِنَّةِ وَالنَّاسِ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. [This is a declaration of] disassociation, from Allah and His Messenger..."',
+          "Say, 'I seek refuge in the Lord of mankind, the Sovereign of mankind, the God of mankind, from the evil of the retreating whisperer — who whispers [evil] into the breasts of mankind — from among the jinn and mankind.'",
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ اللہ اور اس کے رسول کی طرف سے بیزاری ہے..."',
-      audioSeconds: 35,
-      audioTag: 'Measured Recitation',
+          'کہہ دیجیے میں لوگوں کے رب کی پناہ مانگتا ہوں۔ لوگوں کے بادشاہ کی۔ لوگوں کے معبود کی۔ پیچھے ہٹ کر وسوسہ ڈالنے والے کے شر سے۔ جو لوگوں کے سینوں میں وسوسہ ڈالتا ہے۔ جنوں میں سے ہو یا انسانوں میں سے۔',
+      audioSeconds: 34,
+      audioTag: 'Verse-by-Verse Pace',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_2.png',
       stage: 'kg',
     ),
     SurahModel(
       id: 6,
-      titleEn: 'Surah Yusuf',
-      titleUr: 'يوسف',
-      subEn: 'Prophet Yusuf',
-      subUr: 'يوسف • حضرت یوسف',
-      versesTag: '⏳ 4 Verses',
+      titleEn: 'Surah Al-Kafirun',
+      titleUr: 'سورۃ الکافرون',
+      subEn: 'The Disbelievers',
+      subUr: 'الکافرون • عقیدہ و استقامت',
+      versesTag: '🌟 6 Verses',
       arabic:
-          'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ ۝ الر ۚ تِلْكَ ءَايَـٰتُ ٱلكِتَـٰبِ المُبِينِ ۝ إِنَّا أَنزَلْنَـٰهُ قُرْءَانًا عَرَبِيًّا لَّعَلَّكُمْ تَعْقِلُونَ ۝',
+          'قُلْ يَا أَيُّهَا الْكَافِرُونَ ۝ لَا أَعْبُدُ مَا تَعْبُدُونَ ۝ وَلَا أَنتُمْ عَابِدُونَ مَا أَعْبُدُ ۝ وَلَا أَنَا عَابِدٌ مَّا عَبَدتُّمْ ۝ وَلَا أَنتُمْ عَابِدُونَ مَا أَعْبُدُ ۝ لَكُمْ دِينُكُمْ وَلِيَ دِينِ ۝',
       transEn:
-          '"In the name of Allah, the Most Gracious, the Most Merciful. Alif, Lam, Ra. These are the verses of the clear Book..."',
+          "Say, 'O disbelievers, I do not worship what you worship. Nor are you worshippers of what I worship. Nor will I be a worshipper of what you worship. Nor will you be worshippers of what I worship. For you is your religion, and for me is my religion.'",
       transUr:
-          '"شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔ الف لام را۔ یہ روشن کتاب کی آیتیں ہیں۔"',
-      audioSeconds: 38,
-      audioTag: 'Calm Verse Pauses',
+          'کہہ دیجیے اے کافرو! میں ان کی عبادت نہیں کرتا جن کی تم عبادت کرتے ہو۔ اور نہ تم اس کی عبادت کرنے والے ہو جس کی میں عبادت کرتا ہوں۔ اور نہ میں ان کی عبادت کرنے والا ہوں جن کی تم نے عبادت کی۔ اور نہ تم اس کی عبادت کرنے والے ہو جس کی میں عبادت کرتا ہوں۔ تمہارے لیے تمہارا دین اور میرے لیے میرا دین۔',
+      audioSeconds: 36,
+      audioTag: 'Verse-by-Verse Pace',
       rewardStars: 2,
       assetImagePath: 'assets/images/surah_icon_3.png',
       stage: 'kg',
@@ -267,6 +267,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     if (oldWidget.childId != widget.childId) {
       _stopPlayback();
       completedSurahs.clear();
+      totalStars = widget.initialStars;
       _loadChildAndProgress();
     }
   }
@@ -276,7 +277,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     try {
       await flutterTts.setLanguage("ar-SA");
       await flutterTts.setSpeechRate(0.32);
-      await flutterTts.setVolume(1.0);
+      await flutterTts.setVolume(0.78);
       await flutterTts.setPitch(0.96);
       await flutterTts.awaitSpeakCompletion(true);
 
@@ -309,7 +310,6 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     final cleaned = arabicText.trim();
     if (cleaned.isEmpty) return [];
 
-    // Pehle verse symbol '۝' ya line break par split karein
     final rawParts = cleaned.split(RegExp(r'(?:۝|\r?\n)+'));
     final verses = <String>[];
 
@@ -412,8 +412,8 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       await DatabaseHelper.instance.database;
       await _loadDynamicSurahsFromDb();
 
-      final int childId = await DatabaseHelper.instance
-          .resolveTargetChildId(widget.childId);
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
 
       ChildProfile? activeChild =
           await DatabaseHelper.instance.getActiveChildProfile();
@@ -429,13 +429,14 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
       final report = await DatabaseHelper.instance.getReportForChild(childId);
       final resolvedGrade = _inferGradeFromChild(activeChild);
+      final int syncedStars = math.max(totalStars, report.totalStars);
 
       if (!mounted) return;
       setState(() {
         resolvedChildId = childId;
         childGrade = resolvedGrade;
         currentStage = resolvedGrade;
-        totalStars = report.totalStars;
+        totalStars = syncedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     } catch (e) {
@@ -522,6 +523,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     try {
       await flutterTts.setLanguage("ar-SA");
       await flutterTts.setSpeechRate(0.32);
+      await flutterTts.setVolume(0.78);
       await flutterTts.setPitch(0.96);
     } catch (e) {
       debugPrint('ShortSurahs TTS configure error: $e');
@@ -555,7 +557,6 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
       if (!mounted || sessionId != _playbackSessionId) break;
 
-      // Har ayat ke baad thora pause taake talaffuz aur theharav clear rahay
       if (i < verses.length - 1) {
         await Future.delayed(const Duration(milliseconds: 750));
       }
@@ -589,10 +590,13 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
   Future<void> _awardStars(SurahModel surah) async {
     if (!_canEarnInStage(surah.stage)) {
+      final String childSectionLabel = childGrade == 'kg'
+          ? (isUrduLanguage ? 'کنڈرگارٹن (4-5)' : 'Kindergarten (4-5)')
+          : (isUrduLanguage ? 'پلے گروپ (3-4)' : 'Play Group (3-4)');
       _showToast(
         isUrduLanguage
-            ? 'ماشاءاللہ! ${surah.titleUr} کی تلاوت مکمل ہوئی۔'
-            : 'MashaAllah! ${surah.titleEn} recited!',
+            ? 'یہ سیکشن آپ کی پروفائل ($childSectionLabel) سے مختلف ہے، اس لیے ستارے شامل نہیں ہوں گے۔'
+            : 'Section does not match your profile ($childSectionLabel). Stars only earn in your own section!',
       );
       return;
     }
@@ -606,9 +610,13 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       return;
     }
 
+    final int expectedStars = totalStars + surah.rewardStars;
+
     setState(() {
       completedSurahs.add(surah.id);
+      totalStars = expectedStars;
     });
+    widget.onStarsSaved?.call(totalStars);
 
     try {
       await DatabaseHelper.instance.database;
@@ -632,17 +640,25 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
       final updatedReport =
           await DatabaseHelper.instance.getReportForChild(childId);
+      final int syncedStars = math.max(expectedStars, updatedReport.totalStars);
+
+      try {
+        await DatabaseHelper.instance.updateStars(
+          syncedStars,
+          childId: childId,
+        );
+      } catch (_) {}
 
       if (!mounted) return;
       setState(() {
-        totalStars = updatedReport.totalStars;
+        totalStars = syncedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     } catch (e) {
       debugPrint('ShortSurahs save progress error: $e');
       if (!mounted) return;
       setState(() {
-        totalStars += surah.rewardStars;
+        totalStars = expectedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     }
@@ -794,84 +810,6 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0EEE8),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFFFDDB6),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: const Icon(Icons.auto_stories,
-                                        color: Color(0xFF845400), size: 24),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        isUrduLanguage
-                                            ? 'روزانہ قرآن کوئسٹ'
-                                            : 'Daily Quran Quest',
-                                        style: const TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w900,
-                                            color: Color(0xFF004D68)),
-                                      ),
-                                      Text(
-                                        isUrduLanguage
-                                            ? 'مکمل سورتیں سنیں اور دوہرائیں!'
-                                            : 'Tap, listen & repeat full Surahs!',
-                                        style: const TextStyle(
-                                            fontFamily: 'Nunito Sans',
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF40484D)),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color: const Color(0xFFE4E2DD)),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.military_tech,
-                                        size: 16, color: Color(0xFF845400)),
-                                    SizedBox(width: 4),
-                                    Text('Level 1',
-                                        style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF1B1C19))),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
                             color: const Color(0xFFEAE8E2),
@@ -890,7 +828,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                   },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
+                                        vertical: 12),
                                     decoration: BoxDecoration(
                                       color: currentStage == 'pg'
                                           ? const Color(0xFF004D68)
@@ -905,36 +843,20 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                           : [],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          isUrduLanguage
-                                              ? '👶 پلے گروپ (PG)'
-                                              : '👶 Play Group (PG)',
-                                          style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: currentStage == 'pg'
-                                                ? Colors.white
-                                                : const Color(0xFF1B1C19),
-                                          ),
-                                        ),
-                                        Text(
-                                          isUrduLanguage
-                                              ? 'عمر ۳-۴ (۳ سورتیں)'
-                                              : 'Ages 3-4 (3 Surahs)',
-                                          style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            color: currentStage == 'pg'
-                                                ? Colors.white
-                                                    .withValues(alpha: 0.85)
-                                                : const Color(0xFF40484D),
-                                          ),
-                                        ),
-                                      ],
+                                    child: Text(
+                                      isUrduLanguage
+                                          ? '👶 پلے گروپ (3-4)'
+                                          : '👶 Play Group (3-4)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: currentStage == 'pg'
+                                            ? Colors.white
+                                            : const Color(0xFF1B1C19),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -950,7 +872,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                   },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
+                                        vertical: 12),
                                     decoration: BoxDecoration(
                                       color: currentStage == 'kg'
                                           ? const Color(0xFFFFAA1D)
@@ -965,35 +887,20 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                           : [],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Column(
-                                      children: [
-                                        Text(
-                                          isUrduLanguage
-                                              ? '🎒 کنڈرگارٹن (KG)'
-                                              : '🎒 Kindergarten (KG)',
-                                          style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: currentStage == 'kg'
-                                                ? const Color(0xFF2A1800)
-                                                : const Color(0xFF1B1C19),
-                                          ),
-                                        ),
-                                        Text(
-                                          isUrduLanguage
-                                              ? 'عمر ۴-۵ (۳ سورتیں)'
-                                              : 'Ages 4-5 (3 Surahs)',
-                                          style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            color: currentStage == 'kg'
-                                                ? const Color(0xFF6A4300)
-                                                : const Color(0xFF40484D),
-                                          ),
-                                        ),
-                                      ],
+                                    child: Text(
+                                      isUrduLanguage
+                                          ? '🎒 کنڈرگارٹن (4-5)'
+                                          : '🎒 Kindergarten (4-5)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: currentStage == 'kg'
+                                            ? const Color(0xFF2A1800)
+                                            : const Color(0xFF1B1C19),
+                                      ),
                                     ),
                                   ),
                                 ),

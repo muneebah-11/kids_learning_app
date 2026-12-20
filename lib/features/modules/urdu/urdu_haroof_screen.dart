@@ -40,16 +40,22 @@ class QuizQuestion {
 }
 
 String _resolveUrduGradeFromAge(dynamic childAge, dynamic childClass) {
-  final String classStr = (childClass ?? '').toString().toLowerCase();
-  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
     return 'kg';
   }
-  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
     return 'pg';
   }
 
-  final String ageStr = (childAge ?? '').toString();
-  final int? parsedAge = int.tryParse(ageStr.trim());
+  final String ageStr = (childAge ?? '').toString().trim();
+  final int? parsedAge = int.tryParse(ageStr);
   if (parsedAge != null) {
     return parsedAge >= 4 ? 'kg' : 'pg';
   }
@@ -84,6 +90,7 @@ class UrduHaroofScreen extends StatefulWidget {
 
 class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
   late String currentGrade; // 'pg' (3-4 Years) | 'kg' (4-5 Years)
+  late String childAllowedGrade; // 'pg' | 'kg' based on child's age/class
   int totalStars = 0;
   int pgEarnedSessionStars = 0;
   int kgEarnedSessionStars = 0;
@@ -172,10 +179,14 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
     ),
   ];
 
+  bool get _canEarnStarsInCurrentGrade => currentGrade == childAllowedGrade;
+
   @override
   void initState() {
     super.initState();
-    currentGrade = _resolveUrduGradeFromAge(widget.childAge, widget.childClass);
+    childAllowedGrade =
+        _resolveUrduGradeFromAge(widget.childAge, widget.childClass);
+    currentGrade = childAllowedGrade;
     _initTts();
     _loadUserProgressFromDatabase();
   }
@@ -207,10 +218,25 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
     }
   }
 
-  Future<void> _updateDatabaseStars(int addedStars, {bool isCompleted = false}) async {
+  Future<void> _updateDatabaseStars(
+    int addedStars, {
+    bool isCompleted = false,
+  }) async {
     try {
       await db_helper.DatabaseHelper.instance.database;
       final int childId = await _resolveUrduChildId(widget.childId);
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+
+      // Agar current section child ki age/class ke mutabiq nahi hai to stars/progress save nahi hogi
+      if (!_canEarnStarsInCurrentGrade) {
+        if (!mounted) return;
+        setState(() {
+          totalStars = report.totalStars;
+        });
+        return;
+      }
+
       final bool isPg = currentGrade == 'pg';
       final String moduleKey = isPg ? 'urdu_haroof_pg' : 'urdu_haroof_kg';
 
@@ -232,11 +258,11 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
         );
       }
 
-      final report =
+      final updatedReport =
           await db_helper.DatabaseHelper.instance.getReportForChild(childId);
       if (!mounted) return;
       setState(() {
-        totalStars = report.totalStars;
+        totalStars = updatedReport.totalStars;
       });
     } catch (e) {
       debugPrint("Database update error: $e");
@@ -327,7 +353,8 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
     HaroofModel(id: 'k-38', char: 'ے', name: 'Badi Yey', urduWord: 'طوطے', engWord: 'Totay', emoji: '🦜', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
   ];
 
-  List<HaroofModel> get currentDataset => currentGrade == 'pg' ? pgLetters : kgLetters;
+  List<HaroofModel> get currentDataset =>
+      currentGrade == 'pg' ? pgLetters : kgLetters;
 
   void _openQuizDialog() {
     setState(() {
@@ -354,11 +381,15 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
             final currentIndex = isPg ? pgQuizIndex : kgQuizIndex;
             final selectedOption = isPg ? pgSelectedOption : kgSelectedOption;
             final isCorrect = isPg ? pgIsCorrect : kgIsCorrect;
-            final feedbackMessage = isPg ? pgFeedbackMessage : kgFeedbackMessage;
-            final isErrorFeedback = isPg ? pgIsErrorFeedback : kgIsErrorFeedback;
+            final feedbackMessage =
+                isPg ? pgFeedbackMessage : kgFeedbackMessage;
+            final isErrorFeedback =
+                isPg ? pgIsErrorFeedback : kgIsErrorFeedback;
+            final bool canEarnStars = _canEarnStarsInCurrentGrade;
 
             final question = questions[currentIndex];
-            final double progressPercent = (currentIndex + 1) / questions.length;
+            final double progressPercent =
+                (currentIndex + 1) / questions.length;
 
             return Container(
               height: MediaQuery.of(context).size.height * 0.88,
@@ -387,11 +418,19 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                       children: [
                         Text(
                           '🧪 ننھے پھولوں کا اردو امتحان (${currentIndex + 1}/${questions.length})',
-                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF004D68)),
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF004D68),
+                          ),
                         ),
                         InkWell(
                           onTap: () => Navigator.pop(context),
-                          child: const Icon(Icons.close, color: Color(0xFF70787E)),
+                          child: const Icon(
+                            Icons.close,
+                            color: Color(0xFF70787E),
+                          ),
                         ),
                       ],
                     ),
@@ -404,7 +443,9 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                         value: progressPercent,
                         minHeight: 8,
                         backgroundColor: const Color(0xFFEAE8E2),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFFAA1D)),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          Color(0xFFFFAA1D),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -416,18 +457,34 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: const Color(0xFFFFD166), width: 2),
-                        boxShadow: const [BoxShadow(color: Color(0x10000000), blurRadius: 10)],
+                        border: Border.all(
+                          color: const Color(0xFFFFD166),
+                          width: 2,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x10000000),
+                            blurRadius: 10,
+                          ),
+                        ],
                       ),
                       alignment: Alignment.center,
-                      child: Text(question.emoji, style: const TextStyle(fontSize: 58)),
+                      child: Text(
+                        question.emoji,
+                        style: const TextStyle(fontSize: 58),
+                      ),
                     ),
                     const SizedBox(height: 16),
 
                     Text(
                       question.questionTitle,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                      style: const TextStyle(
+                        fontFamily: 'Rubik',
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1B1C19),
+                      ),
                     ),
                     const SizedBox(height: 18),
 
@@ -454,10 +511,15 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           child: InkWell(
                             onTap: () async {
                               if (isCorrect) return;
-                              final bool matched = idx == question.correctAnswerIndex;
-                              final bool isLastQuestion = currentIndex == questions.length - 1;
-                              if (matched) {
-                                await _updateDatabaseStars(2, isCompleted: isLastQuestion);
+                              final bool matched =
+                                  idx == question.correctAnswerIndex;
+                              final bool isLastQuestion =
+                                  currentIndex == questions.length - 1;
+                              if (matched && canEarnStars) {
+                                await _updateDatabaseStars(
+                                  2,
+                                  isCompleted: isLastQuestion,
+                                );
                               }
                               if (!mounted) return;
                               setModalState(() {
@@ -467,22 +529,28 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                     if (matched) {
                                       pgIsCorrect = true;
                                       pgIsErrorFeedback = false;
-                                      pgFeedbackMessage = 'شاباش! بہت خوب 🎉 (+2 Stars)';
+                                      pgFeedbackMessage = canEarnStars
+                                          ? 'شاباش! بہت خوب 🎉 (+2 Stars)'
+                                          : 'شاباش! بہت خوب 🎉';
                                     } else {
                                       pgIsCorrect = false;
                                       pgIsErrorFeedback = true;
-                                      pgFeedbackMessage = 'غلط جواب! دوبارہ کوشش کریں ❌';
+                                      pgFeedbackMessage =
+                                          'غلط جواب! دوبارہ کوشش کریں ❌';
                                     }
                                   } else {
                                     kgSelectedOption = idx;
                                     if (matched) {
                                       kgIsCorrect = true;
                                       kgIsErrorFeedback = false;
-                                      kgFeedbackMessage = 'شاباش! بہت خوب 🎉 (+2 Stars)';
+                                      kgFeedbackMessage = canEarnStars
+                                          ? 'شاباش! بہت خوب 🎉 (+2 Stars)'
+                                          : 'شاباش! بہت خوب 🎉';
                                     } else {
                                       kgIsCorrect = false;
                                       kgIsErrorFeedback = true;
-                                      kgFeedbackMessage = 'غلط جواب! دوبارہ کوشش کریں ❌';
+                                      kgFeedbackMessage =
+                                          'غلط جواب! دوبارہ کوشش کریں ❌';
                                     }
                                   }
                                 });
@@ -490,24 +558,40 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             },
                             child: Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 14,
+                                horizontal: 16,
+                              ),
                               decoration: BoxDecoration(
                                 color: btnBg,
                                 borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: btnBorder, width: 1.5),
+                                border: Border.all(
+                                  color: btnBorder,
+                                  width: 1.5,
+                                ),
                               ),
                               child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     optText,
-                                    style: const TextStyle(fontFamily: 'Amiri', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF004D68)),
+                                    style: const TextStyle(
+                                      fontFamily: 'Amiri',
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF004D68),
+                                    ),
                                   ),
                                   if (isSelected)
                                     Icon(
-                                      isCorrect ? Icons.check_circle : Icons.cancel,
-                                      color: isCorrect ? const Color(0xFF005229) : const Color(0xFFD93737),
-                                    )
+                                      isCorrect
+                                          ? Icons.check_circle
+                                          : Icons.cancel,
+                                      color: isCorrect
+                                          ? const Color(0xFF005229)
+                                          : const Color(0xFFD93737),
+                                    ),
                                 ],
                               ),
                             ),
@@ -521,13 +605,20 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                     if (feedbackMessage != null)
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 14,
+                        ),
                         margin: const EdgeInsets.only(bottom: 12),
                         decoration: BoxDecoration(
-                          color: isErrorFeedback ? const Color(0xFFFFD6D6) : const Color(0xFFC5E8CF),
+                          color: isErrorFeedback
+                              ? const Color(0xFFFFD6D6)
+                              : const Color(0xFFC5E8CF),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: isErrorFeedback ? const Color(0xFFD93737) : const Color(0xFF005229),
+                            color: isErrorFeedback
+                                ? const Color(0xFFD93737)
+                                : const Color(0xFF005229),
                             width: 1.2,
                           ),
                         ),
@@ -535,7 +626,9 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           children: [
                             Icon(
                               isErrorFeedback ? Icons.cancel : Icons.star,
-                              color: isErrorFeedback ? const Color(0xFFD93737) : const Color(0xFF005229),
+                              color: isErrorFeedback
+                                  ? const Color(0xFFD93737)
+                                  : const Color(0xFF005229),
                               size: 20,
                             ),
                             const SizedBox(width: 8),
@@ -546,7 +639,9 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                   fontFamily: 'Rubik',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: isErrorFeedback ? const Color(0xFF7A1C1C) : const Color(0xFF00381D),
+                                  color: isErrorFeedback
+                                      ? const Color(0xFF7A1C1C)
+                                      : const Color(0xFF00381D),
                                 ),
                               ),
                             ),
@@ -564,12 +659,17 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             backgroundColor: const Color(0xFFFFAA1D),
                             foregroundColor: const Color(0xFF2A1800),
                             elevation: 0,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(25),
+                            ),
                           ),
                           onPressed: () async {
-                            final bool atLastQuestion = currentIndex >= questions.length - 1;
+                            final bool atLastQuestion =
+                                currentIndex >= questions.length - 1;
                             if (atLastQuestion) {
-                              await _updateDatabaseStars(0, isCompleted: true);
+                              if (canEarnStars) {
+                                await _updateDatabaseStars(0, isCompleted: true);
+                              }
                               if (!mounted) return;
                               Navigator.pop(context);
                               return;
@@ -598,7 +698,11 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             currentIndex < questions.length - 1
                                 ? 'اگلا سوال (Next Question) →'
                                 : 'مکمل اور رپورٹ میں محفوظ کریں (Finish & Save) ✓',
-                            style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
@@ -656,7 +760,11 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                               borderRadius: BorderRadius.circular(21),
                             ),
                             alignment: Alignment.center,
-                            child: const Icon(Icons.arrow_back, color: Color(0xFF004D68), size: 22),
+                            child: const Icon(
+                              Icons.arrow_back,
+                              color: Color(0xFF004D68),
+                              size: 22,
+                            ),
                           ),
                         ),
                         Column(
@@ -664,45 +772,65 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           children: [
                             Row(
                               children: const [
-                                Text('حروفِ تہجی ', style: TextStyle(fontFamily: 'Amiri', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
-                                Text('(Learn Haroof)', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
+                                Text(
+                                  'حروفِ تہجی ',
+                                  style: TextStyle(
+                                    fontFamily: 'Amiri',
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF004D68),
+                                  ),
+                                ),
+                                Text(
+                                  '(Learn Haroof)',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF004D68),
+                                  ),
+                                ),
                               ],
                             ),
-                            const Text('Tap to listen & learn', style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF40484D))),
+                            const Text(
+                              'Tap to listen & learn',
+                              style: TextStyle(
+                                fontFamily: 'Nunito Sans',
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF40484D),
+                              ),
+                            ),
                           ],
                         ),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF6E5),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFFFD166), width: 1.2),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 12)),
-                                  const SizedBox(width: 4),
-                                  Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF845400))),
-                                ],
-                              ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF6E5),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFFFFD166),
+                              width: 1.2,
                             ),
-                            const SizedBox(width: 8),
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF004D68),
-                                borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Row(
+                            children: [
+                              const Text('⭐', style: TextStyle(fontSize: 12)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '$totalStars',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF845400),
+                                ),
                               ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                'ا ب',
-                                style: TextStyle(fontFamily: 'Amiri', fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -735,17 +863,21 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             child: Container(
                               height: 44,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'pg' ? const Color(0xFF006689) : Colors.transparent,
+                                color: currentGrade == 'pg'
+                                    ? const Color(0xFF006689)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(22),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '👶 Play Group (3-4)',
+                                '👶 پلے گروپ (الف تا س)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'pg' ? Colors.white : const Color(0xFF40484D),
+                                  color: currentGrade == 'pg'
+                                      ? Colors.white
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -762,17 +894,21 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             child: Container(
                               height: 44,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'kg' ? const Color(0xFFFFAA1D) : Colors.transparent,
+                                color: currentGrade == 'kg'
+                                    ? const Color(0xFFFFAA1D)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(22),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '🎒 Kindergarten (4-5)',
+                                '🎒 کے جی (ش تا ے)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'kg' ? const Color(0xFF6A4300) : const Color(0xFF40484D),
+                                  color: currentGrade == 'kg'
+                                      ? const Color(0xFF6A4300)
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -789,7 +925,13 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(28),
-                      boxShadow: const [BoxShadow(color: Color(0x10006689), offset: Offset(0, 6), blurRadius: 16)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x10006689),
+                          offset: Offset(0, 6),
+                          blurRadius: 16,
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -797,20 +939,42 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFC2E8FF),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text('Letter ${selectedIndex + 1} of ${dataset.length}', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
+                              child: Text(
+                                'Letter ${selectedIndex + 1} of ${dataset.length}',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF004D68),
+                                ),
+                              ),
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFEAE8E2),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text(currentGrade == 'pg' ? 'PG Mode' : 'KG Mode', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF40484D))),
+                              child: Text(
+                                currentGrade == 'pg' ? 'PG Mode' : 'KG Mode',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF40484D),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -837,7 +1001,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           children: [
                             Text(
                               activeItem.char,
-                              style: TextStyle(fontFamily: 'Amiri', fontSize: 36, fontWeight: FontWeight.bold, color: activeItem.pastelFg),
+                              style: TextStyle(
+                                fontFamily: 'Amiri',
+                                fontSize: 36,
+                                fontWeight: FontWeight.bold,
+                                color: activeItem.pastelFg,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Text(
@@ -848,7 +1017,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                         ),
                         Text(
                           '${activeItem.char} سے ${activeItem.urduWord}',
-                          style: const TextStyle(fontFamily: 'Amiri', fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                          style: const TextStyle(
+                            fontFamily: 'Amiri',
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF1B1C19),
+                          ),
                         ),
                         const SizedBox(height: 16),
 
@@ -861,13 +1035,26 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                               backgroundColor: const Color(0xFFF0EEE8),
                               foregroundColor: const Color(0xFF004D68),
                               elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
                             ),
-                            onPressed: () => _speakUrduText(activeItem.char, activeItem.urduWord),
-                            icon: const Icon(Icons.volume_up, size: 20, color: Color(0xFF004D68)),
+                            onPressed: () => _speakUrduText(
+                              activeItem.char,
+                              activeItem.urduWord,
+                            ),
+                            icon: const Icon(
+                              Icons.volume_up,
+                              size: 20,
+                              color: Color(0xFF004D68),
+                            ),
                             label: Text(
                               '🔊 Tap to Hear "${activeItem.char} سے ${activeItem.urduWord}"',
-                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ),
@@ -880,8 +1067,24 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('حروف منتخب کریں (Explore Letters)', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
-                      Text('${dataset.length} Total', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF70787E))),
+                      const Text(
+                        'حروف منتخب کریں (Explore Letters)',
+                        style: TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF004D68),
+                        ),
+                      ),
+                      Text(
+                        '${dataset.length} Total',
+                        style: const TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF70787E),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -890,7 +1093,8 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 3,
                       childAspectRatio: 1.0,
                       crossAxisSpacing: 10,
@@ -914,27 +1118,48 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                             color: item.pastelBg,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: isSelected ? const Color(0xFF004D68) : Colors.transparent,
+                              color: isSelected
+                                  ? const Color(0xFF004D68)
+                                  : Colors.transparent,
                               width: isSelected ? 2.5 : 0,
                             ),
-                            boxShadow: const [BoxShadow(color: Color(0x08000000), blurRadius: 6, offset: Offset(0, 2))],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x08000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(item.emoji, style: const TextStyle(fontSize: 26)),
-                                  const Icon(Icons.volume_up, size: 14, color: Color(0xFF70787E)),
+                                  Text(
+                                    item.emoji,
+                                    style: const TextStyle(fontSize: 26),
+                                  ),
+                                  const Icon(
+                                    Icons.volume_up,
+                                    size: 14,
+                                    color: Color(0xFF70787E),
+                                  ),
                                 ],
                               ),
                               Align(
                                 alignment: Alignment.bottomRight,
                                 child: Text(
                                   item.char,
-                                  style: TextStyle(fontFamily: 'Amiri', fontSize: 36, fontWeight: FontWeight.bold, color: item.pastelFg),
+                                  style: TextStyle(
+                                    fontFamily: 'Amiri',
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.bold,
+                                    color: item.pastelFg,
+                                  ),
                                 ),
                               ),
                             ],
@@ -952,13 +1177,21 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFAA1D),
                       borderRadius: BorderRadius.circular(30),
-                      boxShadow: const [BoxShadow(color: Color(0x30FFAA1D), offset: Offset(0, 4), blurRadius: 10)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x30FFAA1D),
+                          offset: Offset(0, 4),
+                          blurRadius: 10,
+                        ),
+                      ],
                     ),
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30),
+                        ),
                       ),
                       onPressed: _openQuizDialog,
                       child: Row(
@@ -974,7 +1207,10 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Text('🎮', style: TextStyle(fontSize: 20)),
+                                child: const Text(
+                                  '🎮',
+                                  style: TextStyle(fontSize: 20),
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Column(
@@ -983,11 +1219,21 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                 children: const [
                                   Text(
                                     'ننھے پھولوں کا اردو امتحان! 🎯',
-                                    style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF2A1800)),
+                                    style: TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF2A1800),
+                                    ),
                                   ),
                                   Text(
                                     'Match words & earn 2 stars!',
-                                    style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF573600)),
+                                    style: TextStyle(
+                                      fontFamily: 'Nunito Sans',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF573600),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1001,7 +1247,11 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                               borderRadius: BorderRadius.circular(18),
                             ),
                             alignment: Alignment.center,
-                            child: const Icon(Icons.arrow_forward, color: Color(0xFF845400), size: 20),
+                            child: const Icon(
+                              Icons.arrow_forward,
+                              color: Color(0xFF845400),
+                              size: 20,
+                            ),
                           ),
                         ],
                       ),

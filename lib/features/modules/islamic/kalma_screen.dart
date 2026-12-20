@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_tts/flutter_tts.dart';
@@ -200,9 +201,9 @@ class _KalmaScreenState extends State<KalmaScreen> {
     try {
       await flutterTts.awaitSpeakCompletion(true);
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setVolume(1.0);
-      await flutterTts.setPitch(1.02);
+      await flutterTts.setSpeechRate(0.34);
+      await flutterTts.setVolume(0.78);
+      await flutterTts.setPitch(0.98);
     } catch (e) {
       debugPrint('Kalma TTS init error: $e');
     }
@@ -350,8 +351,8 @@ class _KalmaScreenState extends State<KalmaScreen> {
   Future<void> _loadChildAndProgress() async {
     try {
       await DatabaseHelper.instance.database;
-      final int childId = await DatabaseHelper.instance
-          .resolveTargetChildId(widget.childId);
+      final int childId =
+          await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
 
       ChildProfile? activeChild =
           await DatabaseHelper.instance.getActiveChildProfile();
@@ -367,13 +368,14 @@ class _KalmaScreenState extends State<KalmaScreen> {
 
       final report = await DatabaseHelper.instance.getReportForChild(childId);
       final resolvedGrade = _inferGradeFromChild(activeChild);
+      final syncedStars = math.max(totalStars, report.totalStars);
 
       if (!mounted) return;
       setState(() {
         resolvedChildId = childId;
         childGrade = resolvedGrade;
         currentStage = resolvedGrade;
-        totalStars = report.totalStars;
+        totalStars = syncedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     } catch (e) {
@@ -404,9 +406,13 @@ class _KalmaScreenState extends State<KalmaScreen> {
       return;
     }
 
+    final int expectedStars = totalStars + kalma.stars;
+
     setState(() {
       claimedRewards.add(kalma.id);
+      totalStars = expectedStars;
     });
+    widget.onStarsSaved?.call(totalStars);
 
     try {
       await DatabaseHelper.instance.database;
@@ -430,17 +436,25 @@ class _KalmaScreenState extends State<KalmaScreen> {
 
       final updatedReport =
           await DatabaseHelper.instance.getReportForChild(childId);
+      final int syncedStars = math.max(expectedStars, updatedReport.totalStars);
+
+      try {
+        await DatabaseHelper.instance.updateStars(
+          syncedStars,
+          childId: childId,
+        );
+      } catch (_) {}
 
       if (!mounted) return;
       setState(() {
-        totalStars = updatedReport.totalStars;
+        totalStars = syncedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     } catch (e) {
       debugPrint('Kalma save progress error: $e');
       if (!mounted) return;
       setState(() {
-        totalStars += kalma.stars;
+        totalStars = expectedStars;
       });
       widget.onStarsSaved?.call(totalStars);
     }
@@ -506,16 +520,16 @@ class _KalmaScreenState extends State<KalmaScreen> {
     try {
       await flutterTts.stop();
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setVolume(1.0);
-      await flutterTts.setPitch(1.02);
+      await flutterTts.setSpeechRate(0.34);
+      await flutterTts.setVolume(0.78);
+      await flutterTts.setPitch(0.98);
 
       for (int i = 0; i < segments.length; i++) {
         if (_cancelSpeechRequested || !mounted) return;
         await flutterTts.speak(segments[i]);
         if (_cancelSpeechRequested || !mounted) return;
         if (i < segments.length - 1) {
-          await Future.delayed(const Duration(milliseconds: 650));
+          await Future.delayed(const Duration(milliseconds: 850));
         }
       }
     } catch (e) {
@@ -655,8 +669,9 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                     height: 180,
                                     width: double.infinity,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) =>
-                                        Container(
+                                    errorBuilder:
+                                        (context, error, stackTrace) =>
+                                            Container(
                                       height: 180,
                                       color: const Color(0xFFC2E8FF),
                                       alignment: Alignment.center,
@@ -918,34 +933,48 @@ class _KalmaScreenState extends State<KalmaScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () {
-                          setState(() {
-                            currentLangUrdu = !currentLangUrdu;
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0xFFBDC8D0),
-                                offset: Offset(0, 2),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              currentLangUrdu = !currentLangUrdu;
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0xFFBDC8D0),
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              currentLangUrdu
+                                  ? '🌐 اردو ⇄ English'
+                                  : '🌐 English ⇄ اردو',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF006689),
                               ),
-                            ],
+                            ),
                           ),
-                          child:
-                              const Text('🌐', style: TextStyle(fontSize: 15)),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
+                            horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
                           color: const Color(0xFFFFDDB6),
                           borderRadius: BorderRadius.circular(18),
@@ -982,95 +1011,6 @@ class _KalmaScreenState extends State<KalmaScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x0F40352C),
-                                offset: Offset(0, 6),
-                                blurRadius: 16,
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 48,
-                                height: 48,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFFFDDB6),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Color(0xFFFFB958),
-                                      offset: Offset(0, 3),
-                                    ),
-                                  ],
-                                ),
-                                alignment: Alignment.center,
-                                child: const Text('🐤',
-                                    style: TextStyle(fontSize: 26)),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          'Pip the Explorer',
-                                          style: TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w900,
-                                            color: Color(0xFF006689),
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF73FDA3),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                          ),
-                                          child: const Text(
-                                            'Guide',
-                                            style: TextStyle(
-                                              fontFamily: 'Rubik',
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                              color: Color(0xFF00210D),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      currentLangUrdu
-                                          ? 'کسی بھی کلمہ کارڈ پر ٹیپ کریں اور فل سکرین پڑھیں!'
-                                          : 'Tap any Kalma card to open full-screen interactive reader!',
-                                      style: const TextStyle(
-                                        fontFamily: 'Nunito Sans',
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF3E484F),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
                             color: const Color(0xFFEAE8E2),
@@ -1103,40 +1043,28 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                           : [],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Column(
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            const Text('👶',
-                                                style: TextStyle(fontSize: 14)),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              currentLangUrdu
-                                                  ? 'پلے گروپ'
-                                                  : 'Play Group',
-                                              style: TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color: currentStage == 'pg'
-                                                    ? const Color(0xFF006689)
-                                                    : const Color(0xFF3E484F),
-                                              ),
+                                        const Text('👶',
+                                            style: TextStyle(fontSize: 14)),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            currentLangUrdu
+                                                ? 'پلے گروپ (3-4)'
+                                                : 'Play Group (3-4)',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: currentStage == 'pg'
+                                                  ? const Color(0xFF006689)
+                                                  : const Color(0xFF3E484F),
                                             ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          currentLangUrdu
-                                              ? 'بنیادی کلمے • عمر ۳-۴'
-                                              : 'Foundation • Ages 3-4',
-                                          style: const TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF6E7980),
                                           ),
                                         ),
                                       ],
@@ -1169,40 +1097,28 @@ class _KalmaScreenState extends State<KalmaScreen> {
                                           : [],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Column(
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            const Text('🎒',
-                                                style: TextStyle(fontSize: 14)),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              currentLangUrdu
-                                                  ? 'کنڈرگارٹن'
-                                                  : 'Kindergarten',
-                                              style: TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color: currentStage == 'kg'
-                                                    ? const Color(0xFF006689)
-                                                    : const Color(0xFF3E484F),
-                                              ),
+                                        const Text('🎒',
+                                            style: TextStyle(fontSize: 14)),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            currentLangUrdu
+                                                ? 'کنڈرگارٹن (4-5)'
+                                                : 'Kindergarten (4-5)',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: currentStage == 'kg'
+                                                  ? const Color(0xFF006689)
+                                                  : const Color(0xFF3E484F),
                                             ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          currentLangUrdu
-                                              ? 'اعلیٰ کلمے • عمر ۴-۵'
-                                              : 'Higher • Ages 4-5',
-                                          style: const TextStyle(
-                                            fontFamily: 'Rubik',
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF6E7980),
                                           ),
                                         ),
                                       ],

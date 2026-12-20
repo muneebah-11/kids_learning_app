@@ -304,7 +304,7 @@ class _ParentSettingsScreenState extends State<ParentSettingsScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isUrdu ? 'ونڈر کڈز ہب' : 'WonderKids Hub',
+                  isUrdu ? 'ونڈر کڈز ہب' : 'WonderKids',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -317,7 +317,7 @@ class _ParentSettingsScreenState extends State<ParentSettingsScreen>
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
-                    color: _primary,
+                    color: Color.fromARGB(255, 18, 20, 21),
                   ),
                 ),
               ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 class PuzzleRoundData {
   final String prompt;
@@ -32,6 +33,24 @@ class PuzzleActivityData {
     required this.icon,
     required this.rounds,
   });
+
+  PuzzleActivityData copyWith({
+    String? id,
+    String? title,
+    String? desc,
+    String? category,
+    IconData? icon,
+    List<PuzzleRoundData>? rounds,
+  }) {
+    return PuzzleActivityData(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      desc: desc ?? this.desc,
+      category: category ?? this.category,
+      icon: icon ?? this.icon,
+      rounds: rounds ?? this.rounds,
+    );
+  }
 }
 
 class FunActivitiesPuzzlesScreen extends StatefulWidget {
@@ -53,7 +72,6 @@ class FunActivitiesPuzzlesScreen extends StatefulWidget {
 
 class _FunActivitiesPuzzlesScreenState
     extends State<FunActivitiesPuzzlesScreen> {
-  // Exact theme palette from HTML / screenshot
   static const Color _bgSurface = Color(0xFFFBF9F3);
   static const Color _cardWhite = Color(0xFFFFFFFF);
   static const Color _surfaceLow = Color(0xFFF5F3EE);
@@ -63,7 +81,6 @@ class _FunActivitiesPuzzlesScreenState
   static const Color _primaryContainer = Color(0xFF006689);
   static const Color _primaryFixed = Color(0xFFC2E8FF);
   static const Color _onPrimaryFixed = Color(0xFF001E2C);
-  static const Color _onPrimaryFixedVariant = Color(0xFF004D68);
   static const Color _secondary = Color(0xFF845400);
   static const Color _secondaryContainer = Color(0xFFFFAA1D);
   static const Color _secondaryFixed = Color(0xFFFFDDB6);
@@ -75,7 +92,6 @@ class _FunActivitiesPuzzlesScreenState
   static const Color _onErrorContainer = Color(0xFF93000A);
   static const Color _onSurface = Color(0xFF1B1C19);
   static const Color _onSurfaceVariant = Color(0xFF40484D);
-  static const Color _outlineVariant = Color(0xFFBFC8CE);
 
   String _currentGrade = 'playgroup'; // 'playgroup' | 'kindergarten'
   int _totalStars = 0;
@@ -251,6 +267,11 @@ class _FunActivitiesPuzzlesScreenState
     ),
   ];
 
+  List<PuzzleActivityData> _mergedPlayGroup =
+      List<PuzzleActivityData>.from(_playGroupActivities);
+  List<PuzzleActivityData> _mergedKindergarten =
+      List<PuzzleActivityData>.from(_kindergartenActivities);
+
   @override
   void initState() {
     super.initState();
@@ -258,6 +279,7 @@ class _FunActivitiesPuzzlesScreenState
       _totalStars = widget.initialStars!;
     }
     _loadChildAndStars();
+    _syncAdminPuzzleItems();
   }
 
   @override
@@ -266,6 +288,62 @@ class _FunActivitiesPuzzlesScreenState
     if (oldWidget.childId != widget.childId) {
       _savedPuzzleIdsInSession.clear();
       _loadChildAndStars();
+    }
+  }
+
+  Future<void> _syncAdminPuzzleItems() async {
+    try {
+      final ageCode = _currentGrade == 'playgroup' ? '3-4' : '4-5';
+      final adminItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'english_abc',
+        ageGroup: ageCode,
+        subModule: 'fun_puzzles',
+      );
+      if (!mounted || adminItems.isEmpty) return;
+
+      final baseList = _currentGrade == 'playgroup'
+          ? _playGroupActivities
+          : _kindergartenActivities;
+
+      final merged =
+          AdminContentScan.instance.mergeWithBaseList<PuzzleActivityData>(
+        baseItems: baseList,
+        adminItems: adminItems,
+        getId: (item) => item.id,
+        convertItem: (adminItem, existing) {
+          final target = existing ?? baseList.first;
+          final ans = adminItem.correctAnswer.trim().isNotEmpty
+              ? adminItem.correctAnswer.trim()
+              : target.rounds.first.answer;
+          final choices = adminItem.options.isNotEmpty
+              ? adminItem.options
+              : target.rounds.first.choices;
+
+          final extraRound = PuzzleRoundData(
+            prompt: adminItem.questionEn.isNotEmpty
+                ? adminItem.questionEn
+                : target.rounds.first.prompt,
+            targetLabel: ans,
+            answer: ans,
+            choices: choices,
+          );
+
+          return target.copyWith(
+            rounds: [extraRound, ...target.rounds],
+          );
+        },
+      );
+
+      if (!mounted) return;
+      setState(() {
+        if (_currentGrade == 'playgroup') {
+          _mergedPlayGroup = merged;
+        } else {
+          _mergedKindergarten = merged;
+        }
+      });
+    } catch (e) {
+      debugPrint('FunActivitiesPuzzles admin sync error: $e');
     }
   }
 
@@ -328,17 +406,33 @@ class _FunActivitiesPuzzlesScreenState
           setState(() => _starBadgePop = false);
         }
       });
+
+      unawaited(
+        AdminContentScan.instance
+            .recordProgressAndSync(
+          childId: childId,
+          childName: 'sara',
+          ageGroup: _currentGrade == 'playgroup' ? '3-4' : '4-5',
+          moduleId: 'english_abc',
+          itemId: 'fun_puzzle_${puzzle.id}',
+          stars: earnedStars,
+          subjectKey: 'english',
+          subModule: 'fun_puzzles',
+          itemType: 'puzzle',
+          completedLessonsDelta: 1,
+        )
+            .catchError((e) {
+          debugPrint('FunActivitiesPuzzles background sync error: $e');
+        }),
+      );
     } catch (e) {
       _savedPuzzleIdsInSession.remove(puzzle.id);
       debugPrint('FunActivitiesPuzzles save progress error: $e');
     }
   }
 
-  List<PuzzleActivityData> get _activeList => _currentGrade == 'playgroup'
-      ? _playGroupActivities
-      : _kindergartenActivities;
-
-  PuzzleActivityData get _featuredActivity => _activeList.first;
+  List<PuzzleActivityData> get _activeList =>
+      _currentGrade == 'playgroup' ? _mergedPlayGroup : _mergedKindergarten;
 
   Future<void> _openPuzzleModal(PuzzleActivityData puzzle) async {
     final earned = await showModalBottomSheet<int>(
@@ -361,7 +455,6 @@ class _FunActivitiesPuzzlesScreenState
   @override
   Widget build(BuildContext context) {
     final isPlayGroup = _currentGrade == 'playgroup';
-    final featured = _featuredActivity;
     final activities = _activeList;
 
     return Scaffold(
@@ -463,7 +556,6 @@ class _FunActivitiesPuzzlesScreenState
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                 children: [
-                  // Grade Switcher Tabs
                   Container(
                     padding: const EdgeInsets.all(5),
                     decoration: BoxDecoration(
@@ -474,8 +566,10 @@ class _FunActivitiesPuzzlesScreenState
                       children: [
                         Expanded(
                           child: GestureDetector(
-                            onTap: () =>
-                                setState(() => _currentGrade = 'playgroup'),
+                            onTap: () {
+                              setState(() => _currentGrade = 'playgroup');
+                              _syncAdminPuzzleItems();
+                            },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 160),
                               constraints: const BoxConstraints(minHeight: 46),
@@ -501,8 +595,10 @@ class _FunActivitiesPuzzlesScreenState
                         ),
                         Expanded(
                           child: GestureDetector(
-                            onTap: () =>
-                                setState(() => _currentGrade = 'kindergarten'),
+                            onTap: () {
+                              setState(() => _currentGrade = 'kindergarten');
+                              _syncAdminPuzzleItems();
+                            },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 160),
                               constraints: const BoxConstraints(minHeight: 46),
@@ -529,149 +625,8 @@ class _FunActivitiesPuzzlesScreenState
                       ],
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
 
-                  // Featured Puzzle Banner (Preview Only - No Button Inside)
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: _primaryFixed,
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x12006689),
-                          blurRadius: 20,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: _cardWhite,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                "TODAY'S FEATURED",
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: _primary,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: _secondaryFixed,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '+10',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: _onSecondaryFixed,
-                                    ),
-                                  ),
-                                  SizedBox(width: 4),
-                                  Icon(Icons.star,
-                                      color: _secondaryContainer, size: 15),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          featured.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: _onPrimaryFixed,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          featured.desc,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: _onPrimaryFixedVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: _cardWhite,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 58,
-                                height: 58,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: _secondaryContainer,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Text(
-                                  isPlayGroup ? 'A' : 'L',
-                                  style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: _onSecondaryFixed,
-                                  ),
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 12),
-                                child: Icon(
-                                  Icons.arrow_forward,
-                                  color: _primaryContainer,
-                                ),
-                              ),
-                              Container(
-                                width: 72,
-                                height: 58,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: _surfaceLow,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: _outlineVariant,
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  isPlayGroup ? '🍎' : '🦁',
-                                  style: const TextStyle(fontSize: 28),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Section Header
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -705,7 +660,6 @@ class _FunActivitiesPuzzlesScreenState
                   ),
                   const SizedBox(height: 12),
 
-                  // Activity Cards
                   ...activities.map(
                     (act) => Container(
                       margin: const EdgeInsets.only(bottom: 14),
@@ -813,19 +767,6 @@ class _FunActivitiesPuzzlesScreenState
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 6),
-                  const Center(
-                    child: Text(
-                      '♡ 100% Safe • Ad-Free Kids Zone • WonderKids v2.4',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: _onSurfaceVariant,
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -921,7 +862,6 @@ class _PuzzleModalSheetState extends State<_PuzzleModalSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Modal Header
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -996,7 +936,6 @@ class _PuzzleModalSheetState extends State<_PuzzleModalSheet> {
               ),
               const SizedBox(height: 18),
 
-              // Drop Target Box
               AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 transform: Matrix4.translationValues(
@@ -1066,7 +1005,6 @@ class _PuzzleModalSheetState extends State<_PuzzleModalSheet> {
               ),
               const SizedBox(height: 16),
 
-              // Draggable & Tappable Choices
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -1150,7 +1088,6 @@ class _PuzzleModalSheetState extends State<_PuzzleModalSheet> {
                 ),
               ],
             ] else ...[
-              // Final Summary View
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Column(

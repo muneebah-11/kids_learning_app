@@ -1,348 +1,1210 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:sqflite/sqflite.dart';
-import 'package:path/path.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart';
 
-void main() {
-  runApp(const TracingWriteApp());
-}
-
-class TracingWriteApp extends StatelessWidget {
-  const TracingWriteApp({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Tracing & Write - WonderKids',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        scaffoldBackgroundColor: const Color(0xFFFBF9F3),
-        fontFamily: 'Rubik',
-      ),
-      home: const TracingWriteScreen(),
-    );
-  }
-}
-
-class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();
-  static Database? _database;
-
-  DatabaseHelper._init();
-
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB('wonderkids_math.db');
-    return _database!;
-  }
-
-  Future<Database> _initDB(String filePath) async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, filePath);
-
-    return await openDatabase(
-      path,
-      version: 1,
-      onCreate: _createDB,
-    );
-  }
-
-  Future _createDB(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS user_progress (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        module_name TEXT,
-        stars_earned INTEGER,
-        completed_rounds INTEGER
-      )
-    ''');
-  }
-
-  Future<int> saveProgress(String module, int stars, int rounds) async {
-    final db = await instance.database;
-    return await db.insert('user_progress', {
-      'module_name': module,
-      'stars_earned': stars,
-      'completed_rounds': rounds,
-    });
-  }
-
-  Future<int> getTotalStars() async {
-    final db = await instance.database;
-    final result = await db.rawQuery('SELECT SUM(stars_earned) as total FROM user_progress');
-    if (result.isNotEmpty && result.first['total'] != null) {
-      return int.parse(result.first['total'].toString());
-    }
-    return 0; 
-  }
-}
-
-class NumberMeta {
+class _NumberInfo {
   final String en;
   final String ur;
-  final String item;
-  final int count;
 
-  const NumberMeta({
-    required this.en,
-    required this.ur,
-    required this.item,
-    required this.count,
-  });
+  const _NumberInfo({required this.en, required this.ur});
 }
 
-class TracingWriteScreen extends StatefulWidget {
-  const TracingWriteScreen({Key? key}) : super(key: key);
+class _DrawnStroke {
+  final Color color;
+  final List<Offset> points;
+
+  _DrawnStroke({required this.color, required this.points});
+}
+
+enum _MathGroupMode { playGroup, kinder }
+
+String _resolveTracingModeFromAge(dynamic childAge, dynamic childClass) {
+  final String ageStr = (childAge ?? '').toString().trim();
+  final double? parsedAge = double.tryParse(ageStr);
+  if (parsedAge != null) {
+    return parsedAge >= 4.0 ? 'kinder' : 'playGroup';
+  }
+
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('4.5')) {
+    return 'kinder';
+  }
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('3.5')) {
+    return 'playGroup';
+  }
+
+  if (ageStr.contains('4.5') ||
+      ageStr.contains('4') ||
+      ageStr.contains('5')) {
+    return 'kinder';
+  }
+  return 'playGroup';
+}
+
+Future<int> _resolveTracingChildId(int? providedChildId) async {
+  return DatabaseHelper.instance.resolveTargetChildId(providedChildId);
+}
+
+class MathsTracingScreen extends StatefulWidget {
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const MathsTracingScreen({
+    super.key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  });
 
   @override
-  State<TracingWriteScreen> createState() => _TracingWriteScreenState();
+  State<MathsTracingScreen> createState() => _MathsTracingScreenState();
 }
 
-class _TracingWriteScreenState extends State<TracingWriteScreen>
-    with TickerProviderStateMixin {
-  String currentLevel = 'PG'; 
-  String currentViewMode = 'dotted'; 
-  int currentNumber = 1;
-  String currentLanguage = 'en'; 
-  Color strokeColor = const Color(0xFF2BB0E6);
-  bool hintGuideActive = false;
-  int starCount = 0;
+class _MathsTracingScreenState extends State<MathsTracingScreen> {
+  static const Color _bgSurface = Color(0xFFFBF9F3);
+  static const Color _surfaceContainerLowest = Color(0xFFFFFFFF);
+  static const Color _surfaceContainerLow = Color(0xFFF5F3EE);
+  static const Color _surfaceContainer = Color(0xFFF0EEE8);
+  static const Color _surfaceContainerHigh = Color(0xFFEAE8E2);
+  static const Color _primary = Color(0xFF004D68);
+  static const Color _primaryContainer = Color(0xFF006689);
+  static const Color _primaryFixed = Color(0xFFC2E8FF);
+  static const Color _onPrimaryFixed = Color(0xFF001E2C);
+  static const Color _onPrimaryFixedVariant = Color(0xFF004D68);
+  static const Color _secondaryContainer = Color(0xFFFFAA1D);
+  static const Color _secondaryFixed = Color(0xFFFFDDB6);
+  static const Color _onSecondaryFixed = Color(0xFF2A1800);
+  static const Color _tertiaryContainer = Color(0xFF006D39);
+  static const Color _tertiaryFixed = Color(0xFF73FDA3);
+  static const Color _onTertiaryFixed = Color(0xFF00210D);
+  static const Color _error = Color(0xFFBA1A1A);
+  static const Color _errorContainer = Color(0xFFFFDAD6);
+  static const Color _onErrorContainer = Color(0xFF93000A);
+  static const Color _onSurface = Color(0xFF1B1C19);
+  static const Color _onSurfaceVariant = Color(0xFF40484D);
+  static const Color _amberShadow = Color(0xFFD4880E);
 
-  late FlutterTts flutterTts;
-
-  final List<List<Offset>> _tracingStrokes = [];
-  List<Offset>? _currentTracingStroke;
-
-  final List<List<Offset>> _freehandStrokes = [];
-  List<Offset>? _currentFreehandStroke;
-
-  String? toastMessage;
-  bool showToastFlag = false;
-
-  final Map<int, NumberMeta> numData = {
-    1: const NumberMeta(en: 'One', ur: 'ایک', item: '🍎', count: 1),
-    2: const NumberMeta(en: 'Two', ur: 'دو', item: '🐥', count: 2),
-    3: const NumberMeta(en: 'Three', ur: 'تین', item: '⭐', count: 3),
-    4: const NumberMeta(en: 'Four', ur: 'چار', item: '🎈', count: 4),
-    5: const NumberMeta(en: 'Five', ur: 'پانچ', item: '🚗', count: 5),
-    6: const NumberMeta(en: 'Six', ur: 'چھ', item: '🌸', count: 6),
-    7: const NumberMeta(en: 'Seven', ur: 'سات', item: '🍓', count: 7),
-    8: const NumberMeta(en: 'Eight', ur: 'آٹھ', item: '🐸', count: 8),
-    9: const NumberMeta(en: 'Nine', ur: 'نو', item: '🍬', count: 9),
-    10: const NumberMeta(en: 'Ten', ur: 'دس', item: '🚀', count: 10),
-    11: const NumberMeta(en: 'Eleven', ur: 'گیارہ', item: '🌟', count: 11),
-    12: const NumberMeta(en: 'Twelve', ur: 'بارہ', item: '🧸', count: 12),
-    13: const NumberMeta(en: 'Thirteen', ur: 'تیرہ', item: '🌼', count: 13),
-    14: const NumberMeta(en: 'Fourteen', ur: 'چودہ', item: '🍩', count: 14),
-    15: const NumberMeta(en: 'Fifteen', ur: 'پندرہ', item: '⚽', count: 15),
-    16: const NumberMeta(en: 'Sixteen', ur: 'سولہ', item: '🥑', count: 16),
-    17: const NumberMeta(en: 'Seventeen', ur: 'سترہ', item: '🎨', count: 17),
-    18: const NumberMeta(en: 'Eighteen', ur: 'اٹھارہ', item: '🧩', count: 18),
-    19: const NumberMeta(en: 'Nineteen', ur: 'انیس', item: '🍭', count: 19),
-    20: const NumberMeta(en: 'Twenty', ur: 'بیس', item: '🏆', count: 20),
+  static const Map<int, _NumberInfo> _numbersData = {
+    1: _NumberInfo(en: 'One', ur: 'ایک'),
+    2: _NumberInfo(en: 'Two', ur: 'دو'),
+    3: _NumberInfo(en: 'Three', ur: 'تین'),
+    4: _NumberInfo(en: 'Four', ur: 'چار'),
+    5: _NumberInfo(en: 'Five', ur: 'پانچ'),
+    6: _NumberInfo(en: 'Six', ur: 'چھ'),
+    7: _NumberInfo(en: 'Seven', ur: 'سات'),
+    8: _NumberInfo(en: 'Eight', ur: 'آٹھ'),
+    9: _NumberInfo(en: 'Nine', ur: 'نو'),
+    10: _NumberInfo(en: 'Ten', ur: 'دس'),
+    11: _NumberInfo(en: 'Eleven', ur: 'گیارہ'),
+    12: _NumberInfo(en: 'Twelve', ur: 'بارہ'),
+    13: _NumberInfo(en: 'Thirteen', ur: 'تیرہ'),
+    14: _NumberInfo(en: 'Fourteen', ur: 'چودہ'),
+    15: _NumberInfo(en: 'Fifteen', ur: 'پندرہ'),
+    16: _NumberInfo(en: 'Sixteen', ur: 'سولہ'),
+    17: _NumberInfo(en: 'Seventeen', ur: 'سترہ'),
+    18: _NumberInfo(en: 'Eighteen', ur: 'اٹھارہ'),
+    19: _NumberInfo(en: 'Nineteen', ur: 'انیس'),
+    20: _NumberInfo(en: 'Twenty', ur: 'بیس'),
   };
+
+  static const List<Color> _swatches = [
+    _primaryContainer,
+    _secondaryContainer,
+    _error,
+    _tertiaryContainer,
+  ];
+
+  late _MathGroupMode _currentMode;
+  late _MathGroupMode _childProfileMode;
+  late int _activeNumber;
+  Color _penColor = _primaryContainer;
+  String _primaryLang = 'en';
+  int _earnedStars = 0;
+  bool _isTracingPadActive = false;
+
+  String? _statusMessage;
+  bool _statusIsSuccess = false;
+
+  final FlutterTts _flutterTts = FlutterTts();
+
+  final Map<String, List<_DrawnStroke>> _strokesByKey = {};
+  final Set<String> _rewardedKeys = {};
+  _DrawnStroke? _activeStroke;
+  Size _padSize = const Size(320, 224);
+
+  String get _stateKey => '${_currentMode.name}_$_activeNumber';
+
+  List<_DrawnStroke> get _currentStrokes =>
+      _strokesByKey.putIfAbsent(_stateKey, () => []);
+
+  (int, int) get _range =>
+      _currentMode == _MathGroupMode.playGroup ? (1, 10) : (11, 20);
+
+  bool get _isAllowedSectionForStars => _currentMode == _childProfileMode;
+
+  String get _profileSectionLabel => _childProfileMode == _MathGroupMode.kinder
+      ? 'Kinder (4-5)'
+      : 'Play Group (3-4)';
 
   @override
   void initState() {
     super.initState();
-    _loadInitialStars();
+    final resolved =
+        _resolveTracingModeFromAge(widget.childAge, widget.childClass);
+    _childProfileMode =
+        resolved == 'kinder' ? _MathGroupMode.kinder : _MathGroupMode.playGroup;
+    _currentMode = _childProfileMode;
+    _activeNumber = _currentMode == _MathGroupMode.playGroup ? 1 : 11;
     _initTts();
+    _loadOverallStars();
   }
 
   Future<void> _initTts() async {
-    flutterTts = FlutterTts();
-    await flutterTts.setLanguage(currentLanguage == 'ur' ? "ur-PK" : "en-US");
-    await flutterTts.setSpeechRate(0.5);
+    await _flutterTts.setLanguage(_primaryLang == 'ur' ? 'ur-PK' : 'en-US');
+    await _flutterTts.setSpeechRate(0.45);
   }
 
-  Future<void> _speak(String text) async {
-    await flutterTts.setLanguage(currentLanguage == 'ur' ? "ur-PK" : "en-US");
-    await flutterTts.speak(text);
+  Future<void> _pronounceNumber(int number) async {
+    final info = _numbersData[number];
+    if (info == null) return;
+    final bool isUr = _primaryLang == 'ur';
+    await _flutterTts.setLanguage(isUr ? 'ur-PK' : 'en-US');
+    await _flutterTts.speak(isUr ? info.ur : info.en);
   }
 
-  Future<void> _loadInitialStars() async {
-    int savedStars = await DatabaseHelper.instance.getTotalStars();
-    setState(() {
-      starCount = savedStars;
-    });
+  Future<void> _loadOverallStars() async {
+    try {
+      await DatabaseHelper.instance.database;
+      final int childId = await _resolveTracingChildId(widget.childId);
+      final report = await DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
+      setState(() {
+        _earnedStars = report.totalStars;
+      });
+    } catch (e) {
+      debugPrint('Overall stars load error: $e');
+    }
   }
 
   @override
   void dispose() {
-    flutterTts.stop();
+    _flutterTts.stop();
     super.dispose();
   }
 
-  void _showToast(String message) {
+  void _selectNumber(int n) {
     setState(() {
-      toastMessage = message;
-      showToastFlag = true;
-    });
-    Future.delayed(const Duration(milliseconds: 1600), () {
-      if (mounted) {
-        setState(() {
-          showToastFlag = false;
-        });
-      }
-    });
-  }
-
-  void _selectLevel(String level) {
-    setState(() {
-      currentLevel = level;
-      if (level == 'PG') {
-        currentViewMode = 'dotted';
-        if (currentNumber > 10 || currentNumber < 1) {
-          currentNumber = 1;
-        }
-      } else {
-        if (currentNumber <= 10) {
-          currentNumber = 11;
-        }
-      }
-      _clearCanvas();
-    });
-    String msg = level == 'PG' ? 'Play Group (1-10)' : 'KG Mode (1-20)';
-    _speak(msg);
-    _showToast(msg);
-  }
-
-  void _selectKGSubMode(String subMode) {
-    if (currentLevel != 'KG') return;
-    setState(() {
-      currentViewMode = subMode;
-      _clearCanvas();
-    });
-  }
-
-  void _clearCanvas() {
-    setState(() {
-      _tracingStrokes.clear();
-      _freehandStrokes.clear();
+      _activeNumber = n;
+      _statusMessage = null;
     });
   }
 
   void _stepNumber(int delta) {
-    int max = currentLevel == 'PG' ? 10 : 20;
-    int min = 1;
-    int next = currentNumber + delta;
-    if (next > max) next = min;
-    if (next < min) next = max;
-
-    setState(() {
-      currentNumber = next;
-      _clearCanvas();
-    });
-    NumberMeta data = numData[currentNumber]!;
-    _speak(currentLanguage == 'ur' ? data.ur : data.en);
+    final (start, end) = _range;
+    final count = end - start + 1;
+    final next =
+        start + (((_activeNumber - start + delta) % count + count) % count);
+    _selectNumber(next);
   }
 
-  Future<void> _earnStarAndSave() async {
+  void _switchMode(_MathGroupMode mode) {
+    if (_currentMode == mode) return;
     setState(() {
-      starCount += 1;
+      _currentMode = mode;
+      _activeNumber = mode == _MathGroupMode.playGroup ? 1 : 11;
+      _statusMessage = null;
     });
-    await DatabaseHelper.instance.saveProgress('Tracing & Write $currentLevel', 1, currentNumber);
-    String msg = currentLanguage == 'ur' ? '⭐ ستارہ مل گیا! شاندار!' : '⭐ Star Earned! Awesome!';
-    _speak(msg);
-    _showToast(msg);
+  }
+
+  void _undoStroke() {
+    if (_currentStrokes.isEmpty) return;
+    setState(() {
+      _currentStrokes.removeLast();
+      _statusMessage = null;
+    });
+  }
+
+  void _clearStrokes() {
+    if (_currentStrokes.isEmpty && _statusMessage == null) return;
+    setState(() {
+      _currentStrokes.clear();
+      _statusMessage = null;
+    });
+  }
+
+  void _onPanStart(DragStartDetails details) {
+    final pos = details.localPosition;
+    if (pos.dx < 0 ||
+        pos.dy < 0 ||
+        pos.dx > _padSize.width ||
+        pos.dy > _padSize.height) {
+      return;
+    }
+    setState(() {
+      _isTracingPadActive = true;
+      _activeStroke = _DrawnStroke(color: _penColor, points: [pos]);
+      _currentStrokes.add(_activeStroke!);
+      _statusMessage = null;
+    });
+  }
+
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (_activeStroke == null) return;
+    final clamped = Offset(
+      details.localPosition.dx.clamp(0.0, _padSize.width),
+      details.localPosition.dy.clamp(0.0, _padSize.height),
+    );
+    setState(() {
+      _activeStroke!.points.add(clamped);
+    });
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    setState(() {
+      _activeStroke = null;
+      _isTracingPadActive = false;
+    });
+  }
+
+  Rect _numberCenterBox(Size size) {
+    final double w = size.width * 0.56;
+    final double h = size.height * 0.72;
+    return Rect.fromCenter(
+      center: Offset(size.width * 0.5, size.height * 0.52),
+      width: w.clamp(120.0, 240.0),
+      height: h.clamp(110.0, 185.0),
+    );
+  }
+
+  /// Strict shape/zone check so drawn strokes match the selected number (1-20)
+  bool _isWorkValidForNumber(int number) {
+    final strokes = _currentStrokes;
+    if (strokes.isEmpty || _padSize.width <= 0 || _padSize.height <= 0) {
+      return false;
+    }
+
+    final box = _numberCenterBox(_padSize);
+    final tolerance = _currentMode == _MathGroupMode.playGroup ? 16.0 : 22.0;
+
+    final insidePoints = <Offset>[];
+    int outsideCount = 0;
+    double totalLength = 0.0;
+
+    for (final stroke in strokes) {
+      for (int i = 0; i < stroke.points.length; i++) {
+        final p = stroke.points[i];
+        if (box.inflate(tolerance).contains(p)) {
+          insidePoints.add(p);
+        } else {
+          outsideCount++;
+        }
+        if (i > 0) {
+          totalLength += (p - stroke.points[i - 1]).distance;
+        }
+      }
+    }
+
+    if (insidePoints.length < 12) return false;
+    if (outsideCount > insidePoints.length * 0.35) return false;
+
+    double minX = double.infinity, maxX = double.negativeInfinity;
+    double minY = double.infinity, maxY = double.negativeInfinity;
+    int topHits = 0, midHits = 0, botHits = 0;
+    int leftHits = 0, centerHits = 0, rightHits = 0;
+
+    for (final p in insidePoints) {
+      if (p.dx < minX) minX = p.dx;
+      if (p.dx > maxX) maxX = p.dx;
+      if (p.dy < minY) minY = p.dy;
+      if (p.dy > maxY) maxY = p.dy;
+
+      final ny = ((p.dy - box.top) / box.height).clamp(0.0, 1.0);
+      final nx = ((p.dx - box.left) / box.width).clamp(0.0, 1.0);
+
+      if (ny < 0.34) {
+        topHits++;
+      } else if (ny <= 0.66) {
+        midHits++;
+      } else {
+        botHits++;
+      }
+
+      if (nx < 0.38) {
+        leftHits++;
+      } else if (nx <= 0.62) {
+        centerHits++;
+      } else {
+        rightHits++;
+      }
+    }
+
+    final spanX = maxX - minX;
+    final spanY = maxY - minY;
+    final n = insidePoints.length.toDouble();
+    final centerRatio = centerHits / n;
+    final leftRatio = leftHits / n;
+    final rightRatio = rightHits / n;
+
+    if (number == 1) {
+      return totalLength >= 55.0 &&
+          spanY >= 40.0 &&
+          spanX <= box.width * 0.62 &&
+          centerRatio >= 0.30 &&
+          topHits > 0 &&
+          midHits > 0 &&
+          botHits > 0;
+    }
+
+    final minLength =
+        _currentMode == _MathGroupMode.playGroup ? 85.0 : 105.0;
+    if (totalLength < minLength || spanY < 32.0) return false;
+
+    // Two-digit numbers (10-20) should span wider across left & right zones
+    if (number >= 10) {
+      return spanX >= 52.0 &&
+          leftRatio >= 0.12 &&
+          rightRatio >= 0.12 &&
+          topHits > 0 &&
+          botHits > 0;
+    }
+
+    switch (number) {
+      case 2:
+      case 3:
+      case 5:
+      case 7:
+        return spanX >= 28.0 && topHits > 0 && midHits > 0 && botHits > 0;
+      case 4:
+        return spanX >= 32.0 &&
+            leftRatio >= 0.12 &&
+            rightRatio >= 0.12 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0;
+      case 6:
+      case 8:
+      case 9:
+        return spanX >= 28.0 &&
+            topHits > 0 &&
+            midHits > 0 &&
+            botHits > 0 &&
+            (leftRatio >= 0.10 || rightRatio >= 0.10);
+      default:
+        return spanX >= 24.0 && topHits > 0 && botHits > 0;
+    }
+  }
+
+  Future<void> _onSaveAndDone() async {
+    final info = _numbersData[_activeNumber]!;
+    final isValid = _isWorkValidForNumber(_activeNumber);
+
+    if (!isValid) {
+      setState(() {
+        _statusIsSuccess = false;
+        _statusMessage =
+            'Number mismatch / incomplete tracing! Please trace "$_activeNumber (${info.en})" properly before saving.';
+      });
+      return;
+    }
+
+    if (!_isAllowedSectionForStars) {
+      setState(() {
+        _statusIsSuccess = false;
+        _statusMessage =
+            'Stars & progress are only awarded in your age section ($_profileSectionLabel).';
+      });
+      return;
+    }
+
+    final (start, end) = _range;
+    final int totalInRange = end - start + 1;
+    final int completedCount = _rewardedKeys
+        .where((k) => k.startsWith('${_currentMode.name}_'))
+        .length;
+    final bool isNewCompletion = !_rewardedKeys.contains(_stateKey);
+    final int effectiveCompleted =
+        (completedCount + (isNewCompletion ? 1 : 0)).clamp(0, totalInRange);
+    final int progressPercent =
+        ((effectiveCompleted / totalInRange) * 100).round().clamp(0, 100);
+
+    if (isNewCompletion) {
+      _rewardedKeys.add(_stateKey);
+    }
+
+    int syncedStars = _earnedStars;
+    bool dbSaved = false;
+
+    if (isNewCompletion) {
+      try {
+        await DatabaseHelper.instance.database;
+        final int childId = await _resolveTracingChildId(widget.childId);
+        final String modeSuffix =
+            _currentMode == _MathGroupMode.kinder ? 'kinder' : 'pg';
+        await DatabaseHelper.instance.saveChildProgress(
+          childId: childId,
+          moduleName: 'tracing_${modeSuffix}_$_activeNumber',
+          subjectKey: 'counting',
+          starsEarned: 10,
+          completedLessons: effectiveCompleted,
+          totalLessons: totalInRange,
+          minutesSpent: 1,
+        );
+        final refreshedReport =
+            await DatabaseHelper.instance.getReportForChild(childId);
+        syncedStars = refreshedReport.totalStars;
+        dbSaved = true;
+      } catch (e) {
+        debugPrint('Tracing progress save error: $e');
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      if (dbSaved) {
+        _earnedStars = syncedStars;
+      }
+      _statusIsSuccess = true;
+      _statusMessage = dbSaved
+          ? 'Great job! "$_activeNumber (${info.en})" saved ($progressPercent%). Total stars: $_earnedStars ⭐'
+          : 'Already saved! "$_activeNumber (${info.en})" progress is $progressPercent%. Total stars: $_earnedStars ⭐';
+    });
+  }
+
+  Widget _buildVisualCueBadge(int number, bool isPlayGroup) {
+    if (!isPlayGroup && number >= 10) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: _secondaryFixed,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('🧺', style: TextStyle(fontSize: 16)),
+            const SizedBox(width: 3),
+            const Text('🍎', style: TextStyle(fontSize: 15)),
+            const SizedBox(width: 3),
+            Text(
+              '×$number',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _onSecondaryFixed,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final int visibleApples = number.clamp(1, 5);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ...List.generate(
+          visibleApples,
+          (_) => const Padding(
+            padding: EdgeInsets.only(right: 2),
+            child: Text('🍎', style: TextStyle(fontSize: 16)),
+          ),
+        ),
+        if (number > 5)
+          Text(
+            '+${number - 5}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: _secondaryContainer,
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    bool isUr = currentLanguage == 'ur';
-    NumberMeta data = numData[currentNumber] ??
-        const NumberMeta(en: '1', ur: '۱', item: '⭐', count: 1);
-
-    int maxNum = currentLevel == 'PG' ? 10 : 20;
-    bool isFirst = currentNumber == 1;
-    bool isLast = currentNumber == maxNum;
+    final info = _numbersData[_activeNumber]!;
+    final (rangeStart, rangeEnd) = _range;
+    final isPlayGroup = _currentMode == _MathGroupMode.playGroup;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 450),
-          child: Scaffold(
-            backgroundColor: const Color(0xFFFBF9F3),
-            appBar: PreferredSize(
-              preferredSize: const Size.fromHeight(80),
-              child: AppBar(
-                backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.9),
-                elevation: 0,
-                automaticallyImplyLeading: false,
-                flexibleSpace: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      backgroundColor: _bgSurface,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 448),
+            child: Column(
+              children: [
+                Container(
+                  color: _surfaceContainerLow,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: _surfaceContainerLowest,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: _primaryContainer.withValues(
+                                  alpha: 0.07,
+                                ),
+                                blurRadius: 16,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.arrow_back,
+                            color: _primary,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Tracing & Write ✍️',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w500,
+                            color: _onSurface,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _secondaryFixed,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$_earnedStars ⭐',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _onSecondaryFixed,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _primaryLang = _primaryLang == 'en' ? 'ur' : 'en';
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _surfaceContainerLowest,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _primaryContainer.withValues(
+                                  alpha: 0.07,
+                                ),
+                                blurRadius: 16,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: const Text(
+                            'English ↔ اردو',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: _isTracingPadActive
+                        ? const NeverScrollableScrollPhysics()
+                        : const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: _surfaceContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () =>
+                                      _switchMode(_MathGroupMode.playGroup),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isPlayGroup
+                                          ? _primaryContainer
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'Play Group (3-4)',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: isPlayGroup
+                                            ? Colors.white
+                                            : _onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () =>
+                                      _switchMode(_MathGroupMode.kinder),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: !isPlayGroup
+                                          ? _primaryContainer
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'Kinder (4-5)',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: !isPlayGroup
+                                            ? Colors.white
+                                            : _onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _surfaceContainerLowest,
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                              color: _surfaceContainerHigh,
+                              width: 2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _primaryContainer.withValues(
+                                  alpha: 0.07,
+                                ),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 60,
+                                    height: 60,
+                                    decoration: BoxDecoration(
+                                      color: _primaryFixed,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      '$_activeNumber',
+                                      style: const TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w700,
+                                        color: _onPrimaryFixed,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        info.en,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: _primaryLang == 'en'
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: _onSurface,
+                                        ),
+                                      ),
+                                      Text(
+                                        info.ur,
+                                        textDirection: TextDirection.rtl,
+                                        style: TextStyle(
+                                          fontSize: 21,
+                                          fontWeight: _primaryLang == 'ur'
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: _primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildVisualCueBadge(
+                                      _activeNumber, isPlayGroup),
+                                  const SizedBox(width: 8),
+                                  InkWell(
+                                    onTap: () => _pronounceNumber(_activeNumber),
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: const BoxDecoration(
+                                        color: _secondaryContainer,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.volume_up,
+                                        color: _onSecondaryFixed,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          height: 52,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: rangeEnd - rangeStart + 1,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (context, idx) {
+                              final numVal = rangeStart + idx;
+                              final isSelected = numVal == _activeNumber;
+                              return GestureDetector(
+                                onTap: () => _selectNumber(numVal),
+                                child: Container(
+                                  width: 48,
+                                  height: 48,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? _primaryContainer
+                                        : _surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: isSelected
+                                        ? null
+                                        : Border.all(
+                                            color: _surfaceContainerHigh,
+                                          ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '$numVal',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : _onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: _surfaceContainerLowest,
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                              color: _surfaceContainerHigh,
+                              width: 2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _primaryContainer.withValues(
+                                  alpha: 0.07,
+                                ),
+                                blurRadius: 24,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isPlayGroup
+                                          ? _primaryFixed
+                                          : _secondaryFixed,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      isPlayGroup
+                                          ? 'Dotted Tracing Mode'
+                                          : 'Writing Lines Mode',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: isPlayGroup
+                                            ? _onPrimaryFixedVariant
+                                            : _onSecondaryFixed,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    isPlayGroup
+                                        ? 'Trace the dotted number'
+                                        : 'Write on the lines',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  _padSize = Size(constraints.maxWidth, 224);
+                                  return Container(
+                                    width: double.infinity,
+                                    height: 224,
+                                    decoration: BoxDecoration(
+                                      color: _surfaceContainerLow,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: _surfaceContainerHigh,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onPanStart: _onPanStart,
+                                        onPanUpdate: _onPanUpdate,
+                                        onPanEnd: _onPanEnd,
+                                        onPanCancel: () {
+                                          setState(() {
+                                            _activeStroke = null;
+                                            _isTracingPadActive = false;
+                                          });
+                                        },
+                                        child: CustomPaint(
+                                          size: _padSize,
+                                          painter: _MathNumberPadPainter(
+                                            numberText: '$_activeNumber',
+                                            showDottedGuide: isPlayGroup,
+                                            strokes: List.of(_currentStrokes),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                runSpacing: 10,
+                                spacing: 8,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: _swatches.map((swatchColor) {
+                                      final selected = _penColor == swatchColor;
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 6),
+                                        child: GestureDetector(
+                                          onTap: () => setState(
+                                            () => _penColor = swatchColor,
+                                          ),
+                                          child: Container(
+                                            width: 32,
+                                            height: 32,
+                                            decoration: BoxDecoration(
+                                              color: swatchColor,
+                                              shape: BoxShape.circle,
+                                              border: selected
+                                                  ? Border.all(
+                                                      color: _primary,
+                                                      width: 2.5,
+                                                    )
+                                                  : null,
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GestureDetector(
+                                        onTap: _undoStroke,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: _secondaryFixed,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.undo,
+                                                size: 16,
+                                                color: _onSecondaryFixed,
+                                              ),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'Undo',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: _onSecondaryFixed,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      GestureDetector(
+                                        onTap: _clearStrokes,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: _surfaceContainer,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.delete_outline,
+                                                size: 16,
+                                                color: _onSurfaceVariant,
+                                              ),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'Clear',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: _onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_statusMessage != null) ...[
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: _statusIsSuccess
+                                  ? _tertiaryFixed
+                                  : _errorContainer,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              _statusMessage!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _statusIsSuccess
+                                    ? _onTertiaryFixed
+                                    : _onErrorContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        GestureDetector(
+                          onTap: _onSaveAndDone,
+                          child: Container(
+                            height: 52,
+                            decoration: BoxDecoration(
+                              color: _tertiaryFixed,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: _tertiaryContainer,
+                                width: 1.5,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Text(
+                              'Save & Done ⭐',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: _onTertiaryFixed,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                         Row(
                           children: [
-                            InkWell(
-                              onTap: () => Navigator.maybePop(context),
-                              child: Container(
-                                width: 48,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF0EEE8),
-                                  borderRadius: BorderRadius.circular(24),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => _stepNumber(-1),
+                                child: Container(
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: _primaryFixed,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.arrow_back,
+                                        size: 20,
+                                        color: _onPrimaryFixedVariant,
+                                      ),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Prev Worksheet',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: _onPrimaryFixedVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 24),
                               ),
                             ),
                             const SizedBox(width: 12),
-                            // Title placed closer to the back arrow as requested
-                            Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: const [
-                                    Text(
-                                      'Tracing & Write',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFF1B1C19),
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () => _stepNumber(1),
+                                child: Container(
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: _secondaryContainer,
+                                    borderRadius: BorderRadius.circular(999),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: _amberShadow,
+                                        offset: Offset(0, 5),
+                                        blurRadius: 0,
                                       ),
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text('✍️', style: TextStyle(fontSize: 16)),
-                                  ],
-                                ),
-                                const Text(
-                                  'Dotted line guides',
-                                  style: TextStyle(
-                                    fontFamily: 'Rubik',
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF6E7980),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF006689),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                '1234',
-                                style: TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
+                                  child: const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Next Worksheet',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: _onSecondaryFixed,
+                                        ),
+                                      ),
+                                      SizedBox(width: 6),
+                                      Icon(
+                                        Icons.arrow_forward,
+                                        size: 20,
+                                        color: _onSecondaryFixed,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -352,664 +1214,120 @@ class _TracingWriteScreenState extends State<TracingWriteScreen>
                     ),
                   ),
                 ),
-              ),
-            ),
-            body: Directionality(
-              textDirection: isUr ? TextDirection.rtl : TextDirection.ltr,
-              child: Stack(
-                children: [
-                  SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                    child: Column(
-                      children: [
-                        Center(
-                          child: InkWell(
-                            onTap: () {
-                              setState(() => currentLanguage = isUr ? 'en' : 'ur');
-                              _speak(isUr ? 'اردو زبان منتخب ہو گئی' : 'Switched to English');
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: const [BoxShadow(color: Color(0xFFE4E2DD), offset: Offset(0, 4))],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.language, color: Color(0xFF006689), size: 18),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    isUr ? 'اردو ⇄ English' : 'English ⇄ اردو',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: const BoxDecoration(color: Color(0xFF24BC6B), shape: BoxShape.circle),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0EEE8),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFDDB6),
-                                      borderRadius: BorderRadius.circular(21),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: const Text('🐥', style: TextStyle(fontSize: 22)),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        isUr ? 'پپ چوزہ' : 'Pip the Chick',
-                                        style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
-                                      ),
-                                      Text(
-                                        isUr ? 'نقطوں پر آہستہ آہستہ پینسل چلائیں!' : 'Follow the dots and draw carefully!',
-                                        style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              InkWell(
-                                onTap: () {
-                                  String msg = isUr ? 'آئیے نمبر ${data.ur} لکھنا سیکھیں!' : 'Let us practice number ${data.en}!';
-                                  _speak(msg);
-                                  _showToast(msg);
-                                },
-                                child: Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF2BB0E6),
-                                    borderRadius: BorderRadius.circular(19),
-                                    boxShadow: const [BoxShadow(color: Color(0xFF006689), offset: Offset(0, 3))],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: const Icon(Icons.volume_up, color: Colors.white, size: 20),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAE8E2),
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => _selectLevel('PG'),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    decoration: BoxDecoration(
-                                      color: currentLevel == 'PG' ? const Color(0xFF006689) : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      isUr ? 'پلے گروپ (1–10)' : 'Play Group (1–10)',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: currentLevel == 'PG' ? Colors.white : const Color(0xFF3E484F),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => _selectLevel('KG'),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    decoration: BoxDecoration(
-                                      color: currentLevel == 'KG' ? const Color(0xFF006689) : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      isUr ? 'کے جی (1–20)' : 'KG (1–20)',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
-                                        color: currentLevel == 'KG' ? Colors.white : const Color(0xFF3E484F),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        if (currentLevel == 'KG')
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: const [BoxShadow(color: Color(0x0A40352C), blurRadius: 6)],
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => _selectKGSubMode('dotted'),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      decoration: BoxDecoration(
-                                        color: currentViewMode == 'dotted' ? const Color(0xFFFFAA1D) : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        isUr ? 'نقطہ ورک شیٹ (11-20)' : 'Dotted Sheet (11–20)',
-                                        style: TextStyle(
-                                          fontFamily: 'Rubik',
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: currentViewMode == 'dotted' ? const Color(0xFF2A1800) : const Color(0xFF3E484F),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: () => _selectKGSubMode('freehand'),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      decoration: BoxDecoration(
-                                        color: currentViewMode == 'freehand' ? const Color(0xFFFFAA1D) : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        isUr ? 'آزاد مشق کینوس' : 'Freehand Canvas',
-                                        style: TextStyle(
-                                          fontFamily: 'Rubik',
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: currentViewMode == 'freehand' ? const Color(0xFF2A1800) : const Color(0xFF3E484F),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        SizedBox(
-                          height: 52,
-                          child: ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: currentLevel == 'PG' ? 10 : 20,
-                            itemBuilder: (context, index) {
-                              int num = index + 1;
-                              bool isSelected = num == currentNumber;
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                                child: InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      currentNumber = num;
-                                      _clearCanvas();
-                                    });
-                                    NumberMeta d = numData[num]!;
-                                    _speak(isUr ? d.ur : d.en);
-                                  },
-                                  child: Container(
-                                    width: 48,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? const Color(0xFFFFAA1D) : const Color(0xFFF0EEE8),
-                                      borderRadius: BorderRadius.circular(16),
-                                      boxShadow: isSelected ? const [BoxShadow(color: Color(0xFF845400), offset: Offset(0, 3))] : null,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '$num',
-                                      style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w900,
-                                        color: isSelected ? const Color(0xFF2A1800) : const Color(0xFF1B1C19),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(28),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
-                          ),
-                          child: Column(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF5F3EE),
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 52,
-                                          height: 52,
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFFAA1D),
-                                            borderRadius: BorderRadius.circular(16),
-                                            boxShadow: const [BoxShadow(color: Color(0xFF845400), offset: Offset(0, 3))],
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: Text(
-                                            '$currentNumber',
-                                            style: const TextStyle(fontFamily: 'Rubik', fontSize: 26, fontWeight: FontWeight.w900, color: Colors.white),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              data.en,
-                                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF006689)),
-                                            ),
-                                            Text(
-                                              data.ur,
-                                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF845400)),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    Row(
-                                      children: [
-                                        Row(
-                                          children: List.generate(min(data.count, 5), (i) => Text(data.item, style: const TextStyle(fontSize: 16))),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        InkWell(
-                                          onTap: () => _speak(isUr ? data.ur : data.en),
-                                          child: Container(
-                                            width: 42,
-                                            height: 42,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFC2E8FF),
-                                              borderRadius: BorderRadius.circular(14),
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: const Icon(Icons.volume_up, color: Color(0xFF003F57), size: 20),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              if (currentViewMode == 'dotted' || currentLevel == 'PG') ...[
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      isUr ? 'نقطوں کے اوپر لکیر کھینچیں' : 'Trace inside the dotted guidelines',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
-                                    ),
-                                    const Text(
-                                      '5 Ruled Lines',
-                                      style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Container(
-                                  height: 280,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFFDF7),
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: const Color(0xFFBDC8D0).withOpacity(0.4)),
-                                  ),
-                                  child: Stack(
-                                    children: [
-                                      Column(
-                                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                        children: List.generate(5, (row) {
-                                          return Container(
-                                            height: 40,
-                                            decoration: BoxDecoration(
-                                              border: Border(bottom: BorderSide(color: const Color(0xFFBDC8D0).withOpacity(0.3), width: 1.5)),
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: Row(
-                                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                              children: List.generate(currentNumber >= 10 ? 4 : 5, (col) {
-                                                return Text(
-                                                  '$currentNumber',
-                                                  style: TextStyle(
-                                                    fontFamily: 'Rubik',
-                                                    fontSize: 28,
-                                                    fontWeight: hintGuideActive ? FontWeight.w900 : FontWeight.bold,
-                                                    color: hintGuideActive ? const Color(0xFF006689).withOpacity(0.5) : const Color(0xFFCBD5E1),
-                                                    letterSpacing: 4,
-                                                  ),
-                                                );
-                                              }),
-                                            ),
-                                          );
-                                        }),
-                                      ),
-                                      GestureDetector(
-                                        onPanStart: (details) {
-                                          setState(() {
-                                            _currentTracingStroke = [details.localPosition];
-                                            _tracingStrokes.add(_currentTracingStroke!);
-                                          });
-                                        },
-                                        onPanUpdate: (details) {
-                                          setState(() {
-                                            _currentTracingStroke?.add(details.localPosition);
-                                          });
-                                        },
-                                        onPanEnd: (details) {
-                                          _currentTracingStroke = null;
-                                        },
-                                        child: CustomPaint(
-                                          painter: StrokePainter(strokes: _tracingStrokes, color: strokeColor),
-                                          size: Size.infinite,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ] else ...[
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      isUr ? 'آزاد لکھائی زون - بغیر نقطوں کے لکھیں!' : 'Freehand Practice - Write without dots!',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
-                                    ),
-                                    const Text('Blank Grid', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF24BC6B))),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Container(
-                                  height: 280,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: const Color(0xFFBDC8D0).withOpacity(0.4)),
-                                  ),
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      Text(
-                                        '$currentNumber',
-                                        style: TextStyle(fontFamily: 'Rubik', fontSize: 140, fontWeight: FontWeight.w900, color: Colors.grey.withOpacity(0.08)),
-                                      ),
-                                      GestureDetector(
-                                        onPanStart: (details) {
-                                          setState(() {
-                                            _currentFreehandStroke = [details.localPosition];
-                                            _freehandStrokes.add(_currentFreehandStroke!);
-                                          });
-                                        },
-                                        onPanUpdate: (details) {
-                                          setState(() {
-                                            _currentFreehandStroke?.add(details.localPosition);
-                                          });
-                                        },
-                                        onPanEnd: (details) {
-                                          _currentFreehandStroke = null;
-                                        },
-                                        child: CustomPaint(
-                                          painter: StrokePainter(strokes: _freehandStrokes, color: strokeColor),
-                                          size: Size.infinite,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF24BC6B),
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(vertical: 14),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      elevation: 2,
-                                    ),
-                                    onPressed: _earnStarAndSave,
-                                    icon: const Icon(Icons.verified),
-                                    label: Text(
-                                      isUr ? 'چیک کریں اور ستارہ جیتیں ⭐' : 'Auto-Check & Win Star ⭐',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [BoxShadow(color: Color(0x0A40352C), blurRadius: 10)],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  _buildColorButton(const Color(0xFF2BB0E6)),
-                                  const SizedBox(width: 8),
-                                  _buildColorButton(const Color(0xFFFFAA1D)),
-                                  const SizedBox(width: 8),
-                                  _buildColorButton(const Color(0xFF24BC6B)),
-                                  const SizedBox(width: 8),
-                                  _buildColorButton(const Color(0xFFBA1A1A)),
-                                ],
-                              ),
-                              Row(
-                                children: [
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: hintGuideActive ? const Color(0xFFFFAA1D) : const Color(0xFFFFDDB6),
-                                      foregroundColor: const Color(0xFF2A1800),
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    ),
-                                    onPressed: () => setState(() => hintGuideActive = !hintGuideActive),
-                                    icon: const Icon(Icons.lightbulb, size: 16),
-                                    label: Text(isUr ? 'اشارہ' : 'Hint', style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFF0EEE8),
-                                      foregroundColor: const Color(0xFF1B1C19),
-                                      elevation: 0,
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                    ),
-                                    onPressed: _clearCanvas,
-                                    icon: const Icon(Icons.refresh, size: 16),
-                                    label: Text(isUr ? 'صاف کریں' : 'Clear', style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isFirst 
-                                      ? const Color(0xFFFFDDB6).withOpacity(0.4) 
-                                      : const Color(0xFFFFDDB6),
-                                  foregroundColor: const Color(0xFF2A1800),
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                  elevation: isFirst ? 0 : 2,
-                                ),
-                                onPressed: isFirst ? null : () => _stepNumber(-1),
-                                icon: const Icon(Icons.arrow_back, size: 18),
-                                label: Text(isUr ? 'پچھلی ورک شیٹ' : 'Prev Worksheet', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isLast 
-                                      ? const Color(0xFFFFAA1D).withOpacity(0.4) 
-                                      : const Color(0xFFFFAA1D),
-                                  foregroundColor: const Color(0xFF2A1800),
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                  elevation: isLast ? 0 : 2,
-                                ),
-                                onPressed: isLast ? null : () {
-                                  _earnStarAndSave();
-                                  _stepNumber(1);
-                                },
-                                icon: const Icon(Icons.auto_awesome, size: 20),
-                                label: Text(isUr ? 'اگلی ورک شیٹ ❯' : 'Next Worksheet ❯', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (showToastFlag)
-                    Positioned(
-                      top: 90,
-                      left: 20,
-                      right: 20,
-                      child: Center(
-                        child: Material(
-                          color: Colors.transparent,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF30312D),
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
-                            ),
-                            child: Text(
-                              toastMessage ?? '',
-                              style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, color: Color(0xFFF2F1EB), fontSize: 13),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
-
-  Widget _buildColorButton(Color color) {
-    bool isSelected = strokeColor == color;
-    return InkWell(
-      onTap: () => setState(() => strokeColor = color),
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: isSelected ? 3 : 1),
-          boxShadow: [BoxShadow(color: color.withOpacity(0.5), offset: const Offset(0, 3), blurRadius: 4)],
-        ),
-        alignment: Alignment.center,
-        child: isSelected ? const Icon(Icons.brush, color: Colors.white, size: 16) : null,
-      ),
-    );
-  }
 }
 
-class StrokePainter extends CustomPainter {
-  final List<List<Offset>> strokes;
-  final Color color;
+class _MathNumberPadPainter extends CustomPainter {
+  final String numberText;
+  final bool showDottedGuide;
+  final List<_DrawnStroke> strokes;
 
-  StrokePainter({required this.strokes, required this.color});
+  _MathNumberPadPainter({
+    required this.numberText,
+    required this.showDottedGuide,
+    required this.strokes,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = color
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 12.0
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+
+    final w = size.width;
+    final h = size.height;
+
+    final topY = h * 0.22;
+    final midY = h * 0.50;
+    final botY = h * 0.78;
+
+    final solidLinePaint = Paint()
+      ..color = const Color(0xFFD8D4CA)
+      ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
 
-    for (var stroke in strokes) {
-      if (stroke.isEmpty) continue;
-      final Path path = Path();
-      path.moveTo(stroke[0].dx, stroke[0].dy);
-      for (int i = 1; i < stroke.length; i++) {
-        path.lineTo(stroke[i].dx, stroke[i].dy);
-      }
-      canvas.drawPath(path, paint);
+    canvas.drawLine(Offset(16, topY), Offset(w - 16, topY), solidLinePaint);
+    canvas.drawLine(Offset(16, botY), Offset(w - 16, botY), solidLinePaint);
+
+    final dashLinePaint = Paint()
+      ..color = const Color(0xFFBFC8CE)
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke;
+
+    double x = 16;
+    while (x < w - 16) {
+      final segEnd = (x + 6).clamp(16.0, w - 16.0);
+      canvas.drawLine(Offset(x, midY), Offset(segEnd, midY), dashLinePaint);
+      x += 12;
     }
+
+    if (showDottedGuide) {
+      final strokePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = const Color(0xFF87CFF7);
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: numberText,
+          style: TextStyle(
+            fontSize: 104,
+            fontWeight: FontWeight.w800,
+            foreground: strokePaint,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final dx = (w - tp.width) / 2;
+      final dy = (h / 2 + 4) - tp.height / 2;
+      tp.paint(canvas, Offset(dx, dy));
+
+      final gapPaint = Paint()
+        ..color = const Color(0xFFF5F3EE)
+        ..strokeWidth = 2.4;
+      for (double gy = dy; gy <= dy + tp.height; gy += 9) {
+        canvas.drawLine(
+          Offset(dx - 2, gy),
+          Offset(dx + tp.width + 2, gy),
+          gapPaint,
+        );
+      }
+    }
+
+    for (final stroke in strokes) {
+      if (stroke.points.isEmpty) continue;
+      final paint = Paint()
+        ..color = stroke.color
+        ..strokeWidth = 10.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+
+      if (stroke.points.length == 1) {
+        canvas.drawCircle(
+          stroke.points.first,
+          5.0,
+          Paint()..color = stroke.color,
+        );
+      } else {
+        final path = Path()
+          ..moveTo(stroke.points.first.dx, stroke.points.first.dy);
+        for (int i = 1; i < stroke.points.length; i++) {
+          path.lineTo(stroke.points[i].dx, stroke.points[i].dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _MathNumberPadPainter oldDelegate) => true;
 }

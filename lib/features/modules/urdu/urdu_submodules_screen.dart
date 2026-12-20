@@ -35,72 +35,18 @@ class UrduSubmodulesScreen extends StatefulWidget {
 }
 
 class _UrduSubmodulesScreenState extends State<UrduSubmodulesScreen> {
-  int totalStars = 0; // Shuru mein 0 stars taake fake value show na ho
-
   @override
   void initState() {
     super.initState();
-    _loadUserProgressFromDatabase();
+    _initDatabase();
   }
 
-  // Database se actual progress aur stars load karne ka tareeqa
-  Future<void> _loadUserProgressFromDatabase() async {
+  Future<void> _initDatabase() async {
     try {
-      final db = await DatabaseHelper.instance.database;
-      // Yahan database se query chala kar earned stars fetch kiye ja sakte hain
-      // For testing/default structure, agar record na ho to 0 rahega
-      setState(() {
-        totalStars = 0; 
-      });
+      await DatabaseHelper.instance.database;
     } catch (e) {
       debugPrint("Database load error: $e");
     }
-  }
-
-  Future<void> _updateDatabaseStars(int addedStars) async {
-    try {
-      setState(() {
-        totalStars += addedStars;
-      });
-      // Database mein stars update karne ki logic yahan aayegi
-    } catch (e) {
-      debugPrint("Database update error: $e");
-    }
-  }
-
-  void _showToast(String message) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.rocket_launch, color: Color(0xFFFFAA1D), size: 22),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(
-                  fontFamily: 'Rubik',
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFF30312D),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-        margin: const EdgeInsets.all(16),
-        duration: const Duration(milliseconds: 2200),
-      ),
-    );
-  }
-
-  void _launchModule(String title, int stars) {
-    _updateDatabaseStars(5);
-    _showToast('🚀 Launching $title! (+5 Stars)');
   }
 
   @override
@@ -146,7 +92,11 @@ class _UrduSubmodulesScreenState extends State<UrduSubmodulesScreen> {
                                   borderRadius: BorderRadius.circular(21),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF004D68), size: 22),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Color(0xFF004D68),
+                                  size: 22,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -156,56 +106,23 @@ class _UrduSubmodulesScreenState extends State<UrduSubmodulesScreen> {
                               children: const [
                                 Text(
                                   'اردو حروف (Urdu Haroof)',
-                                  style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19)),
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF1B1C19),
+                                  ),
                                 ),
                                 Text(
                                   'Explore letters & sounds',
-                                  style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF40484D)),
+                                  style: TextStyle(
+                                    fontFamily: 'Nunito Sans',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF40484D),
+                                  ),
                                 ),
                               ],
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            // 🌟 Light background aur dark prominent text/emoji wala Star container
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF6E5), // Bohat halka light background
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFFFD166), width: 1.2),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 14)), // Dark/Bright Star Emoji
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    '$totalStars',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF845400)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // 🍎 Offline Alf-Be / Apple Avatar Icon jo hamesha show hoga
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF004D68),
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                'ا ب', // Offline Urdu Haroof badge inside profile
-                                style: TextStyle(
-                                  fontFamily: 'Amiri',
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
                             ),
                           ],
                         ),
@@ -230,18 +147,23 @@ class _UrduSubmodulesScreenState extends State<UrduSubmodulesScreen> {
                             children: const [
                               Text(
                                 'Urdu Adventure ',
-                                style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFF004D68)),
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF004D68),
+                                ),
                               ),
                               Text(
                                 'اردو سیکھیں',
-                                style: TextStyle(fontFamily: 'Amiri', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
+                                style: TextStyle(
+                                  fontFamily: 'Amiri',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF845400),
+                                ),
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'Select a joyful world to begin learning!',
-                            style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF40484D)),
                           ),
                         ],
                       ),
@@ -250,97 +172,100 @@ class _UrduSubmodulesScreenState extends State<UrduSubmodulesScreen> {
                   const SizedBox(height: 16),
 
                   // CARD 1: Haroof-e-Tahajji
-                 _buildSubModuleCard(
-  imagePath: 'assets/images/learn_haroof.png',
-  badgeText: '37 Letters',
-  badgeBg: const Color(0xFFFFDDB6),
-  badgeFg: const Color(0xFF2A1800),
-  starReward: '+30',
-  title: 'حروفِ تہجی (Learn Haroof)',
-  subtitle: 'A-Z Sounds & Pronunciation',
-  buttonText: 'Start Letters →',
-  buttonUrdu: '(شروع کریں)',
-  buttonColor: const Color(0xFFFFAA1D),
-  textColor: const Color(0xFF2A1800),
-  shadowColor: const Color(0xFFD4880E),
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const UrduHaroofScreen(),
-      ),
-    );
-  },
-),
+                  _buildSubModuleCard(
+                    imagePath: 'assets/images/learn_haroof.png',
+                    badgeText: '37 Letters',
+                    badgeBg: const Color(0xFFFFDDB6),
+                    badgeFg: const Color(0xFF2A1800),
+                    title: 'حروفِ تہجی (Learn Haroof)',
+                    subtitle: 'A-Z Sounds & Pronunciation',
+                    buttonText: 'Start Letters →',
+                    buttonUrdu: '(شروع کریں)',
+                    buttonColor: const Color(0xFFFFAA1D),
+                    textColor: const Color(0xFF2A1800),
+                    shadowColor: const Color(0xFFD4880E),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const UrduHaroofScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
 
                   // CARD 2: Word Explorer
                   _buildSubModuleCard(
-  imagePath: 'assets/images/word_explorer.png',
-  badgeText: 'Vocabulary',
-  badgeBg: const Color(0xFF73FDA3),
-  badgeFg: const Color(0xFF00210D),
-  starReward: '+25',
-  title: 'الفاظ کی شناخت (Word Explorer)',
-  subtitle: 'Simple Word Recognition',
-  buttonText: 'Explore Words →',
-  buttonUrdu: '(الفاظ دیکھیں)',
-  buttonColor: const Color(0xFF006689),
-  textColor: Colors.white,
-  shadowColor: const Color(0xFF003348),
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const WordExplorerScreen()),
-    );
-  },
-),
-const SizedBox(height: 14),
+                    imagePath: 'assets/images/word_explorer.png',
+                    badgeText: 'Vocabulary',
+                    badgeBg: const Color(0xFF73FDA3),
+                    badgeFg: const Color(0xFF00210D),
+                    title: 'الفاظ کی شناخت (Word Explorer)',
+                    subtitle: 'Simple Word Recognition',
+                    buttonText: 'Explore Words →',
+                    buttonUrdu: '(الفاظ دیکھیں)',
+                    buttonColor: const Color(0xFF006689),
+                    textColor: Colors.white,
+                    shadowColor: const Color(0xFF003348),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const WordExplorerScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
 
                   // CARD 3: Writing & Slate
                   _buildSubModuleCard(
-  imagePath: 'assets/images/urdu_writing.png',
-  badgeText: 'Tracing & Art',
-  badgeBg: const Color(0xFFFFDDB6),
-  badgeFg: const Color(0xFF643F00),
-  starReward: '+35',
-  title: 'لکھائی اور ٹریسنگ (Writing & Slate)',
-  subtitle: 'Interactive Letter Tracing',
-  buttonText: 'Practice Tracing →',
-  buttonUrdu: '(مشق کریں)',
-  buttonColor: const Color(0xFF845400),
-  textColor: Colors.white,
-  shadowColor: const Color(0xFF5E3B00),
-  onTap: () {
-    // Tracing Screen par navigate karne ke liye
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const WritingAndTracingScreen()),
-    );
-  },
-),
-const SizedBox(height: 14),
+                    imagePath: 'assets/images/urdu_writing.png',
+                    badgeText: 'Tracing & Art',
+                    badgeBg: const Color(0xFFFFDDB6),
+                    badgeFg: const Color(0xFF643F00),
+                    title: 'لکھائی اور ٹریسنگ (Writing & Slate)',
+                    subtitle: 'Interactive Letter Tracing',
+                    buttonText: 'Practice Tracing →',
+                    buttonUrdu: '(مشق کریں)',
+                    buttonColor: const Color(0xFF845400),
+                    textColor: Colors.white,
+                    shadowColor: const Color(0xFF5E3B00),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              const WritingAndTracingScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
 
                   // CARD 4: Phonics & Rhymes
                   _buildSubModuleCard(
-  imagePath: 'assets/images/phonics_rhymes.png',
-  badgeText: 'Phonics & Stories',
-  badgeBg: const Color(0xFFC2E8FF),
-  badgeFg: const Color(0xFF001E2C),
-  starReward: '+50',
-  title: 'آواز اور کہانی (Phonics & Rhymes)',
-  subtitle: 'Audio Practice & Fun Rhymes',
-  buttonText: 'Listen & Sing →',
-  buttonUrdu: '(سنیں اور گائیں)',
-  buttonColor: const Color(0xFF004D68),
-  textColor: Colors.white,
-  shadowColor: const Color(0xFF002B3B),
-  onTap: () {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const PhonicsAndRhymesScreen()),
-    );
-  },
-),
+                    imagePath: 'assets/images/phonics_rhymes.png',
+                    badgeText: 'Phonics & Stories',
+                    badgeBg: const Color(0xFFC2E8FF),
+                    badgeFg: const Color(0xFF001E2C),
+                    title: 'آواز اور کہانی (Phonics & Rhymes)',
+                    subtitle: 'Audio Practice & Fun Rhymes',
+                    buttonText: 'Listen & Sing →',
+                    buttonUrdu: '(سنیں اور گائیں)',
+                    buttonColor: const Color(0xFF004D68),
+                    textColor: Colors.white,
+                    shadowColor: const Color(0xFF002B3B),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const PhonicsAndRhymesScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -355,7 +280,6 @@ const SizedBox(height: 14),
     required String badgeText,
     required Color badgeBg,
     required Color badgeFg,
-    required String starReward,
     required String title,
     required String subtitle,
     required String buttonText,
@@ -370,7 +294,13 @@ const SizedBox(height: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Color(0x10006689), offset: Offset(0, 6), blurRadius: 16)],
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x10006689),
+            offset: Offset(0, 6),
+            blurRadius: 16,
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -389,7 +319,10 @@ const SizedBox(height: 14),
                   child: Image.asset(
                     imagePath,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Icon(Icons.menu_book, color: Color(0xFF004D68)),
+                    errorBuilder: (context, error, stackTrace) => const Icon(
+                      Icons.menu_book,
+                      color: Color(0xFF004D68),
+                    ),
                   ),
                 ),
               ),
@@ -402,39 +335,47 @@ const SizedBox(height: 14),
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: badgeBg,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
                             badgeText,
-                            style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: badgeFg),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            const Icon(Icons.star, size: 13, color: Color(0xFF845400)),
-                            const SizedBox(width: 2),
-                            Text(
-                              starReward,
-                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
+                            style: TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: badgeFg,
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 5),
                     Text(
                       title,
-                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF004D68)),
+                      style: const TextStyle(
+                        fontFamily: 'Rubik',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF004D68),
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF40484D)),
+                      style: const TextStyle(
+                        fontFamily: 'Nunito Sans',
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF40484D),
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -452,7 +393,9 @@ const SizedBox(height: 14),
                 backgroundColor: buttonColor,
                 foregroundColor: textColor,
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(23),
+                ),
               ),
               onPressed: onTap,
               child: Row(
@@ -460,12 +403,20 @@ const SizedBox(height: 14),
                 children: [
                   Text(
                     buttonText,
-                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontFamily: 'Rubik',
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   const SizedBox(width: 6),
                   Text(
                     buttonUrdu,
-                    style: const TextStyle(fontFamily: 'Amiri', fontSize: 14, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontFamily: 'Amiri',
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),

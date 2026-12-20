@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as app_db;
 import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
 
 void main() {
   runApp(const DragDropCountingApp());
@@ -24,11 +25,11 @@ class DragDropCountingApp extends StatelessWidget {
   }
 }
 
-class DatabaseHelper {
-  static final DatabaseHelper instance = DatabaseHelper._init();
+class LocalDragDropDatabase {
+  static final LocalDragDropDatabase instance = LocalDragDropDatabase._init();
   static Database? _database;
 
-  DatabaseHelper._init();
+  LocalDragDropDatabase._init();
 
   Future<Database> get database async {
     if (_database != null) return _database!;
@@ -66,19 +67,32 @@ class DatabaseHelper {
       'completed_rounds': rounds,
     });
   }
+}
 
-  Future<int> getTotalStars() async {
-    final db = await instance.database;
-    final result =
-        await db.rawQuery('SELECT SUM(stars_earned) as total FROM user_progress');
-    if (result.isNotEmpty && result.first['total'] != null) {
-      final rawTotal = result.first['total'];
-      if (rawTotal is int) return rawTotal;
-      if (rawTotal is num) return rawTotal.toInt();
-      return int.tryParse(rawTotal.toString()) ?? 0;
-    }
-    return 0;
+String _resolveDragDropModeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
+    return 'KG';
   }
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
+    return 'PG';
+  }
+
+  final String ageStr = (childAge ?? '').toString().trim();
+  final double? parsedAge = double.tryParse(ageStr);
+  if (parsedAge != null) {
+    return parsedAge > 4.0 ? 'KG' : 'PG';
+  }
+  if (ageStr.contains('4.5') || ageStr.contains('5')) {
+    return 'KG';
+  }
+  return 'PG';
 }
 
 class ChallengeData {
@@ -96,7 +110,16 @@ class ChallengeData {
 }
 
 class DragDropCountingScreen extends StatefulWidget {
-  const DragDropCountingScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const DragDropCountingScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<DragDropCountingScreen> createState() => _DragDropCountingScreenState();
@@ -104,14 +127,17 @@ class DragDropCountingScreen extends StatefulWidget {
 
 class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
   String currentLang = 'en'; // 'en' or 'ur'
-  String currentMode = 'PG'; // 'PG' or 'KG'
-  int starsCount = 12;
+  late String currentMode; // 'PG' or 'KG'
+  late String childAllowedMode; // 'PG' or 'KG' based on child's age/class
+  int starsCount = 0;
 
   Map<String, int> challengeIndex = {'PG': 0, 'KG': 0};
   int currentCollected = 0;
   List<bool> itemStates = []; // Tracks which field items are collected
 
   late FlutterTts flutterTts;
+
+  bool get _canEarnStarsInCurrentMode => currentMode == childAllowedMode;
 
   final Map<String, List<ChallengeData>> challenges = {
     'PG': [
@@ -150,6 +176,9 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
   @override
   void initState() {
     super.initState();
+    childAllowedMode =
+        _resolveDragDropModeFromAge(widget.childAge, widget.childClass);
+    currentMode = childAllowedMode;
     _initTts();
     _loadInitialStars();
     _loadChallenge();
@@ -169,11 +198,20 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
   }
 
   Future<void> _loadInitialStars() async {
-    final int savedStars = await DatabaseHelper.instance.getTotalStars();
-    if (!mounted) return;
-    setState(() {
-      if (savedStars > 0) starsCount = 12 + savedStars;
-    });
+    try {
+      await app_db.DatabaseHelper.instance.database;
+      final int childId = await app_db.DatabaseHelper.instance
+          .resolveTargetChildId(widget.childId);
+      await app_db.DatabaseHelper.instance.setActiveChildId(childId);
+      final report =
+          await app_db.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
+      setState(() {
+        starsCount = report.totalStars;
+      });
+    } catch (e) {
+      debugPrint("Drag & drop stars load error: $e");
+    }
   }
 
   @override
@@ -214,20 +252,46 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
     await _speak('$currentCollected');
 
     if (currentCollected == activeChallenge.target) {
+      final bool earnedForOwnSection = _canEarnStarsInCurrentMode;
+
+      if (earnedForOwnSection) {
+        try {
+          await app_db.DatabaseHelper.instance.database;
+          final int childId = await app_db.DatabaseHelper.instance
+              .resolveTargetChildId(widget.childId);
+          await app_db.DatabaseHelper.instance.setActiveChildId(childId);
+          await app_db.DatabaseHelper.instance.saveChildProgress(
+            childId: childId,
+            moduleName: 'drag_drop_${currentMode.toLowerCase()}',
+            subjectKey: 'counting',
+            starsEarned: 1,
+            completedLessons: activeChallenge.target,
+            totalLessons: activeChallenge.target,
+            minutesSpent: 1,
+          );
+          await LocalDragDropDatabase.instance.saveProgress(
+            'Drag & Drop $currentMode',
+            1,
+            activeChallenge.target,
+          );
+          final updatedReport =
+              await app_db.DatabaseHelper.instance.getReportForChild(childId);
+          if (mounted) {
+            setState(() {
+              starsCount = updatedReport.totalStars;
+            });
+          }
+        } catch (e) {
+          debugPrint("Drag & drop progress save error: $e");
+        }
+      }
+
       if (!mounted) return;
-      setState(() {
-        starsCount += 1;
-      });
-      await DatabaseHelper.instance.saveProgress(
-        'Drag & Drop $currentMode',
-        1,
-        activeChallenge.target,
-      );
       await _speak(
         currentLang == 'ur' ? 'شاباش! آپ جیت گئے!' : 'Super Job! You Did It!',
       );
       if (!mounted) return;
-      _showCelebrationDialog();
+      _showCelebrationDialog(earnedForOwnSection: earnedForOwnSection);
     }
   }
 
@@ -251,7 +315,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
     });
   }
 
-  void _showCelebrationDialog() {
+  void _showCelebrationDialog({required bool earnedForOwnSection}) {
     final bool isUr = currentLang == 'ur';
     showDialog(
       context: context,
@@ -270,15 +334,15 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                 fontFamily: 'Rubik',
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
-                color: Color(0xFF006689),
+                color: Colors.black,
               ),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 6),
             Text(
               isUr
-                  ? 'آپ نے سب گن لیا! +1 ستارہ مل گیا!'
-                  : 'Pip collected all items! +1 Star Earned!',
+                  ? 'آپ نے سب گن لیا!'
+                  : 'Pip collected all items!',
               style: const TextStyle(
                 fontFamily: 'Nunito Sans',
                 fontSize: 12,
@@ -286,6 +350,34 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                 color: Color(0xFF3E484F),
               ),
               textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: earnedForOwnSection
+                    ? const Color(0xFFFFDDB6)
+                    : const Color(0xFFEAE8E2),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text(
+                earnedForOwnSection
+                    ? (isUr
+                        ? '⭐ +1 سٹار پروفائل میں شامل ہو گیا'
+                        : '⭐ +1 Star Added to Profile')
+                    : (isUr
+                        ? 'اس سیکشن کے سٹارز پروفائل میں شامل نہیں ہوں گے'
+                        : 'Stars apply only to your own age section'),
+                style: TextStyle(
+                  fontFamily: 'Rubik',
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: earnedForOwnSection
+                      ? const Color(0xFF2A1800)
+                      : const Color(0xFF3E484F),
+                ),
+                textAlign: TextAlign.center,
+              ),
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -339,73 +431,135 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(70),
+        preferredSize: const Size.fromHeight(72),
         child: AppBar(
-          backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.9),
+          backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.95),
           elevation: 0,
           automaticallyImplyLeading: false,
           flexibleSpace: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              padding: const EdgeInsets.symmetric(horizontal: 12.0),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   InkWell(
                     onTap: () => Navigator.maybePop(context),
                     child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0EEE8),
-                        borderRadius: BorderRadius.circular(20),
+                      width: 38,
+                      height: 38,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF0EEE8),
+                        shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
                       child: const Icon(
                         Icons.arrow_back,
-                        color: Color(0xFF1B1C19),
-                        size: 22,
+                        color: Colors.black,
+                        size: 20,
                       ),
                     ),
                   ),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFDDB6).withOpacity(0.5),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          children: [
-                            const Text('⭐', style: TextStyle(fontSize: 16)),
-                            const SizedBox(width: 4),
-                            Text(
-                              '$starsCount',
-                              style: const TextStyle(
-                                fontFamily: 'Rubik',
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF2A1800),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                isUr
+                                    ? 'ڈریگ اینڈ ڈراپ کاؤنٹنگ'
+                                    : 'Drag & Drop Counting',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.black,
+                                ),
                               ),
+                              const SizedBox(width: 4),
+                              const Text('🍎📥', style: TextStyle(fontSize: 14)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Container(
+                          height: 2,
+                          width: 110,
+                          color: Colors.black,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFDDB6).withOpacity(0.5),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('⭐', style: TextStyle(fontSize: 14)),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$starsCount',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF2A1800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    onTap: () {
+                      setState(() => currentLang = isUr ? 'en' : 'ur');
+                      _speak(
+                        isUr ? 'اردو زبان منتخب ہو گئی' : 'Switched to English',
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAE8E2),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.language,
+                            color: Colors.black,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            isUr ? 'اردو ⇄ EN' : 'EN ⇄ اردو',
+                            style: const TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text('🦊', style: TextStyle(fontSize: 18)),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -422,118 +576,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
                 children: [
-                  // Header Card + Language Toggle Button side by side
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x0D40352C),
-                                offset: Offset(0, 4),
-                                blurRadius: 12,
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      isUr
-                                          ? 'گنتی اور ڈریگ کریں'
-                                          : 'Drag & Drop Counting',
-                                      style: const TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFF006689),
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  const Text('🍎📥',
-                                      style: TextStyle(fontSize: 16)),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isUr
-                                    ? 'چیزیں گنیں اور ٹوکری میں ڈالیں!'
-                                    : 'Count, Drag & Drop! Have fun with numbers!',
-                                style: const TextStyle(
-                                  fontFamily: 'Nunito Sans',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF3E484F),
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      InkWell(
-                        onTap: () {
-                          setState(() => currentLang = isUr ? 'en' : 'ur');
-                          _speak(
-                            isUr ? 'اردو زبان منتخب ہو گئی' : 'Switched to English',
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAE8E2),
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x0D40352C),
-                                offset: Offset(0, 2),
-                                blurRadius: 8,
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.language,
-                                color: Color(0xFF006689),
-                                size: 17,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                isUr ? 'اردو ⇄ EN' : 'EN ⇄ اردو',
-                                style: const TextStyle(
-                                  fontFamily: 'Rubik',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF1B1C19),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
                   // Mode Selector Tabs
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -547,7 +589,10 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                           child: InkWell(
                             onTap: () => _switchMode('PG'),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: currentMode == 'PG'
                                     ? const Color(0xFF006689)
@@ -555,23 +600,31 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               alignment: Alignment.center,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Text('👶', style: TextStyle(fontSize: 16)),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    isUr ? 'پلے گروپ (۱–۱۰)' : 'Play Group (1–10)',
-                                    style: TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: currentMode == 'PG'
-                                          ? Colors.white
-                                          : const Color(0xFF3E484F),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Text(
+                                      '👶',
+                                      style: TextStyle(fontSize: 15),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      isUr
+                                          ? 'پلے گروپ (3-4)'
+                                          : 'Play Group (3-4)',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: currentMode == 'PG'
+                                            ? Colors.white
+                                            : const Color(0xFF3E484F),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -580,7 +633,10 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                           child: InkWell(
                             onTap: () => _switchMode('KG'),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                                horizontal: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: currentMode == 'KG'
                                     ? const Color(0xFF845400)
@@ -588,25 +644,31 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               alignment: Alignment.center,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Text('🎒', style: TextStyle(fontSize: 16)),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    isUr
-                                        ? 'کنڈرگارٹن (۱۱–۲۰)'
-                                        : 'Kindergarten (11–20)',
-                                    style: TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: currentMode == 'KG'
-                                          ? Colors.white
-                                          : const Color(0xFF3E484F),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Text(
+                                      '🎒',
+                                      style: TextStyle(fontSize: 15),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      isUr
+                                          ? 'کنڈرگارٹن (4-5)'
+                                          : 'Kindergarten (4-5)',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: currentMode == 'KG'
+                                            ? Colors.white
+                                            : const Color(0xFF3E484F),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

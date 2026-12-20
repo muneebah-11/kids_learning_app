@@ -79,6 +79,15 @@ bool _resolveIsPlayGroupFromAge(dynamic childAge, dynamic childClass) {
   return true;
 }
 
+bool _canEarnStarsInSection({
+  required dynamic childAge,
+  required String? childClass,
+  required bool activeIsPlayGroup,
+}) {
+  final bool homeIsPlayGroup = _resolveIsPlayGroupFromAge(childAge, childClass);
+  return homeIsPlayGroup == activeIsPlayGroup;
+}
+
 Future<int> _resolveTargetChildId(int? providedChildId) async {
   final int targetId = await db_helper.DatabaseHelper.instance
       .resolveTargetChildId(providedChildId);
@@ -86,8 +95,10 @@ Future<int> _resolveTargetChildId(int? providedChildId) async {
   return targetId;
 }
 
-Future<void> _saveEnglishProgress({
+Future<int> _saveEnglishProgress({
   required int? childId,
+  required dynamic childAge,
+  required String? childClass,
   required String baseModuleName,
   required bool isPlayGroup,
   required int starsEarned,
@@ -95,18 +106,37 @@ Future<void> _saveEnglishProgress({
   int totalLessons = 1,
   int minutesSpent = 1,
 }) async {
-  if (starsEarned <= 0 && completedLessons <= 0) return;
-  final int targetChildId = await _resolveTargetChildId(childId);
-  final String ageSuffix = isPlayGroup ? 'pg' : 'kg';
-  await db_helper.DatabaseHelper.instance.saveChildProgress(
-    childId: targetChildId,
-    moduleName: '${baseModuleName}_$ageSuffix',
-    subjectKey: 'english',
-    starsEarned: starsEarned,
-    completedLessons: completedLessons,
-    totalLessons: totalLessons,
-    minutesSpent: minutesSpent,
+  final bool allowedToEarnStars = _canEarnStarsInSection(
+    childAge: childAge,
+    childClass: childClass,
+    activeIsPlayGroup: isPlayGroup,
   );
+
+  final int effectiveStars = allowedToEarnStars ? starsEarned : 0;
+  final int effectiveCompletedLessons = allowedToEarnStars ? completedLessons : 0;
+
+  if (effectiveStars <= 0 && effectiveCompletedLessons <= 0) {
+    return 0;
+  }
+
+  try {
+    final int targetChildId = await _resolveTargetChildId(childId);
+    final String ageSuffix = isPlayGroup ? 'pg' : 'kg';
+
+    await db_helper.DatabaseHelper.instance.saveChildProgress(
+      childId: targetChildId,
+      moduleName: '${baseModuleName}_$ageSuffix',
+      subjectKey: 'english',
+      starsEarned: effectiveStars,
+      completedLessons: effectiveCompletedLessons,
+      totalLessons: totalLessons,
+      minutesSpent: minutesSpent,
+    );
+    return effectiveStars;
+  } catch (e) {
+    debugPrint('_saveEnglishProgress error: $e');
+    return 0;
+  }
 }
 
 class LearnAlphabetsScreen extends StatefulWidget {
@@ -282,7 +312,11 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(color: Colors.white.withOpacity(0.85), borderRadius: BorderRadius.circular(10)),
-                                child: Text(item.word, style: TextStyle(fontFamily: 'Rubik', fontSize: 9, fontWeight: FontWeight.bold, color: item.textColor), overflow: TextOverflow.ellipsis),
+                                child: Text(
+                                  '${item.word} (${item.capital})',
+                                  style: TextStyle(fontFamily: 'Rubik', fontSize: 9, fontWeight: FontWeight.bold, color: item.textColor),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                         ),
@@ -591,6 +625,8 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                                   isPlayGroup: isPlayGroup,
                                   alphabetList: alphabetList,
                                   childId: _resolvedChildId ?? widget.childId,
+                                  childAge: widget.childAge,
+                                  childClass: widget.childClass,
                                 ),
                               ),
                             );
@@ -655,12 +691,16 @@ class TracingScreen extends StatefulWidget {
   final LetterModel letter;
   final bool isPlayGroup;
   final int? childId;
+  final dynamic childAge;
+  final String? childClass;
 
   const TracingScreen({
     Key? key,
     required this.letter,
     required this.isPlayGroup,
     this.childId,
+    this.childAge,
+    this.childClass,
   }) : super(key: key);
 
   @override
@@ -672,6 +712,12 @@ class _TracingScreenState extends State<TracingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool canEarnStars = _canEarnStarsInSection(
+      childAge: widget.childAge,
+      childClass: widget.childClass,
+      activeIsPlayGroup: widget.isPlayGroup,
+    );
+
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
       body: SafeArea(
@@ -764,17 +810,30 @@ class _TracingScreenState extends State<TracingScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
                             ),
                             onPressed: () async {
-                              await _saveEnglishProgress(
+                              final int savedStars = await _saveEnglishProgress(
                                 childId: widget.childId,
+                                childAge: widget.childAge,
+                                childClass: widget.childClass,
                                 baseModuleName: 'english_tracing_${widget.letter.capital.toLowerCase()}',
                                 isPlayGroup: widget.isPlayGroup,
                                 starsEarned: 1,
                               );
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('🎉 Great Job! Tracing Saved!')));
-                              Navigator.pop(context, 1);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    savedStars > 0
+                                        ? '🎉 Great Job! +$savedStars Star Saved!'
+                                        : '✨ Practice Complete! Stars apply to your own age group.',
+                                  ),
+                                ),
+                              );
+                              Navigator.pop(context, savedStars);
                             },
-                            child: const Text('Complete & Earn Star ⭐', style: TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
+                            child: Text(
+                              canEarnStars ? 'Complete & Earn Star ⭐' : 'Complete Practice ✓',
+                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
                           ),
                         ),
                       ],
@@ -819,12 +878,16 @@ class LetterQuizScreen extends StatefulWidget {
   final bool isPlayGroup;
   final List<LetterModel> alphabetList;
   final int? childId;
+  final dynamic childAge;
+  final String? childClass;
 
   const LetterQuizScreen({
     Key? key,
     required this.isPlayGroup,
     required this.alphabetList,
     this.childId,
+    this.childAge,
+    this.childClass,
   }) : super(key: key);
 
   @override
@@ -877,12 +940,20 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
   void _handleOptionTap(String optionWord) {
     if (isAnswered) return;
 
+    final bool canEarnStars = _canEarnStarsInSection(
+      childAge: widget.childAge,
+      childClass: widget.childClass,
+      activeIsPlayGroup: widget.isPlayGroup,
+    );
+
     setState(() {
       selectedOption = optionWord;
       isAnswered = true;
       if (optionWord == activeQuestions[currentQuestionIndex].correctAnswer) {
         userScore++;
-        earnedStarsTotal += 3;
+        if (canEarnStars) {
+          earnedStarsTotal += 3;
+        }
       }
     });
   }
@@ -900,6 +971,12 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
   }
 
   void _showResultDialog() {
+    final bool canEarnStars = _canEarnStarsInSection(
+      childAge: widget.childAge,
+      childClass: widget.childClass,
+      activeIsPlayGroup: widget.isPlayGroup,
+    );
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -924,9 +1001,18 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.star, color: Color(0xFF845400), size: 22),
+                  const Icon(Icons.star, color: Color(0xFF845400), size: 20),
                   const SizedBox(width: 6),
-                  Text('Earned Stars: +$earnedStarsTotal ⭐', style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
+                  Flexible(
+                    child: Text(
+                      canEarnStars
+                          ? 'Earned Stars: +$earnedStarsTotal ⭐'
+                          : 'Practice Mode: 0 Stars (Other Age Group)',
+                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -942,8 +1028,10 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(23)),
               ),
               onPressed: () async {
-                await _saveEnglishProgress(
+                final int savedStars = await _saveEnglishProgress(
                   childId: widget.childId,
+                  childAge: widget.childAge,
+                  childClass: widget.childClass,
                   baseModuleName: 'english_letter_quiz',
                   isPlayGroup: widget.isPlayGroup,
                   starsEarned: earnedStarsTotal,
@@ -952,7 +1040,7 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
                 );
                 if (!mounted) return;
                 Navigator.of(dialogContext).pop();
-                Navigator.of(context).pop(earnedStarsTotal);
+                Navigator.of(context).pop(savedStars);
               },
               child: const Text('Save & Back to Dashboard ➔', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
             ),
@@ -966,6 +1054,11 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
   Widget build(BuildContext context) {
     final currentQ = activeQuestions[currentQuestionIndex];
     final progress = (currentQuestionIndex + 1) / activeQuestions.length;
+    final bool canEarnStars = _canEarnStarsInSection(
+      childAge: widget.childAge,
+      childClass: widget.childClass,
+      activeIsPlayGroup: widget.isPlayGroup,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -1004,7 +1097,10 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                               decoration: BoxDecoration(color: const Color(0xFF73FDA3), borderRadius: BorderRadius.circular(20)),
-                              child: Text('+3 Stars / Correct', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
+                              child: Text(
+                                canEarnStars ? '+3 Stars / Correct' : 'Practice Only',
+                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF00210D)),
+                              ),
                             ),
                           ],
                         ),

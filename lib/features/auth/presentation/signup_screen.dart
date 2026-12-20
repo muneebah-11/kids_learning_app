@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/database/database_helper.dart';
 import '../../../../main.dart';
 import 'login_screen.dart';
-import 'parent_dashboard_screen.dart'; // Import Parent Dashboard
+import 'welcome_children_screen.dart';
 
 class WonderKidsSignupScreen extends StatefulWidget {
   const WonderKidsSignupScreen({Key? key}) : super(key: key);
@@ -12,23 +13,72 @@ class WonderKidsSignupScreen extends StatefulWidget {
 }
 
 class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
   bool _obscurePassword = true;
   String _selectedLang = 'en';
   bool _isMascotScaled = false;
   bool _isLoginPressed = false;
   bool _obscureConfirmPassword = true;
+  bool _emailAutoValidate = false;
 
   String _selectedAge = '4';
-  String _selectedClass = 'Kindergarten (KG)';
+  String? _selectedClass;
 
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController confirmPasswordController = TextEditingController();
+  final FocusNode _emailFocusNode = FocusNode();
+
+  // Strictly enforces <local-part>@gmail.com
+  static final RegExp _emailRegex = RegExp(
+    r'^[a-z0-9._%+-]+@gmail\.com$',
+  );
+
+  String? _classForAge(String age) {
+    if (age == '3' || age == '3.5') {
+      return 'Playgroup (PG)';
+    }
+    if (age == '4.5' || age == '5') {
+      return 'Kindergarten (KG)';
+    }
+    return null;
+  }
+
+  void _selectAgeAndSyncClass(String age) {
+    setState(() {
+      _selectedAge = age;
+      _selectedClass = _classForAge(age);
+    });
+  }
+
+  String? _validateEmail(String? value) {
+    final bool isUrdu = _selectedLang == 'ur';
+    final String input = (value ?? '').trim().toLowerCase();
+    if (input.isEmpty) {
+      return isUrdu
+          ? 'انویلڈ ای میل: پہلے ای میل مکمل کریں!'
+          : 'Invalid email: please enter your email!';
+    }
+    if (!_emailRegex.hasMatch(input)) {
+      return isUrdu
+          ? 'درست ای میل درج کریں (مثال: name@gmail.com)'
+          : 'Invalid email — must end with @gmail.com (e.g. name@gmail.com)';
+    }
+    return null;
+  }
 
   @override
   void initState() {
     super.initState();
+    _selectedClass = _classForAge(_selectedAge);
+    _emailFocusNode.addListener(() {
+      if (!_emailFocusNode.hasFocus && mounted) {
+        setState(() => _emailAutoValidate = true);
+        _formKey.currentState?.validate();
+      }
+    });
     _syncLanguageFromAppSettings();
   }
 
@@ -48,6 +98,9 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
       'default_language',
       langCode.toUpperCase(),
     );
+    if (mounted) {
+      _formKey.currentState?.validate();
+    }
   }
 
   void _jiggleMascot() {
@@ -69,42 +122,168 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
     confirmPasswordController.clear();
     _nameController.clear();
     setState(() {
+      _emailAutoValidate = false;
       _selectedAge = '4';
-      _selectedClass = 'Kindergarten (KG)';
+      _selectedClass = _classForAge('4');
     });
   }
 
-  Future<void> _handleSignup() async {
-    if (_passwordController.text != confirmPasswordController.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('❌ Error: Passwords do not match! Please check.'),
-          backgroundColor: Colors.red,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      setState(() {
-        _isLoginPressed = false;
-      });
-      return; // اگر پاسورڈ میچ نہیں ہوں گے تو یہیں رک جائے گا اور اکاؤنٹ نہیں بنے گا!
+  Future<void> _persistActiveParentEmail(String email) async {
+    final normalized = email.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+
+    try {
+      await DatabaseHelper.instance.setActiveParentEmail(normalized);
+    } catch (_) {}
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('parent_email', normalized);
+      await prefs.setString('logged_in_email', normalized);
+      await prefs.setString('active_parent_email', normalized);
+    } catch (_) {}
+  }
+
+  List<ChildProfileItem> _mapEnrolledChildren(
+    List rawChildren,
+    String fallbackName,
+    String fallbackGrade,
+  ) {
+    final List<ChildProfileItem> mapped = [];
+
+    for (int i = 0; i < rawChildren.length; i++) {
+      final item = rawChildren[i];
+      if (item is ChildProfileItem) {
+        mapped.add(item);
+        continue;
+      }
+
+      if (item is Map) {
+        final map = Map<String, dynamic>.from(item);
+        final name = (map['name'] ??
+                map['child_name'] ??
+                map['full_name'] ??
+                'Child ${i + 1}')
+            .toString()
+            .trim();
+        final id = (map['id'] ?? map['child_id'] ?? 'child_$i').toString();
+        final grade = (map['class_program'] ??
+                map['grade'] ??
+                map['section'] ??
+                fallbackGrade)
+            .toString();
+        final stars = (map['stars'] as int?) ??
+            (map['total_stars'] as int?) ??
+            int.tryParse('${map['stars'] ?? map['total_stars'] ?? 0}') ??
+            0;
+        final emoji = (map['emoji'] ?? (i % 2 == 0 ? '🧒' : '🌟')).toString();
+
+        mapped.add(
+          ChildProfileItem(
+            id: id,
+            name: name.isEmpty ? 'Child ${i + 1}' : name,
+            emoji: emoji,
+            grade: grade,
+            stars: stars,
+          ),
+        );
+        continue;
+      }
+
+      try {
+        final dynamic dyn = item;
+        final String name = (dyn.name ?? '').toString().trim();
+        final String id = (dyn.id ?? 'child_$i').toString();
+        final String grade =
+            (dyn.classProgram ?? dyn.grade ?? fallbackGrade).toString();
+        final int stars = (dyn.stars as int?) ?? 0;
+
+        mapped.add(
+          ChildProfileItem(
+            id: id,
+            name: name.isEmpty ? 'Child ${i + 1}' : name,
+            emoji: i % 2 == 0 ? '🧒' : '🌟',
+            grade: grade,
+            stars: stars,
+          ),
+        );
+      } catch (_) {
+        mapped.add(
+          ChildProfileItem(
+            id: 'child_$i',
+            name: item.toString(),
+            emoji: '🧒',
+            grade: fallbackGrade,
+          ),
+        );
+      }
     }
 
-    bool isUrdu = _selectedLang == 'ur';
-    setState(() {
-      _isLoginPressed = true;
-    });
+    if (mapped.isEmpty) {
+      mapped.add(
+        ChildProfileItem(
+          id: 'new_child_0',
+          name: fallbackName.isEmpty ? 'Little Explorer' : fallbackName,
+          emoji: '🧒',
+          grade: fallbackGrade,
+        ),
+      );
+    }
 
-    String email = _emailController.text.trim();
-    String password = _passwordController.text.trim();
-    String childName = _nameController.text.trim();
+    return mapped;
+  }
 
-    if (email.isEmpty || password.isEmpty || childName.isEmpty) {
+  Future<void> _handleSignup() async {
+    final bool isUrdu = _selectedLang == 'ur';
+    setState(() => _emailAutoValidate = true);
+    final bool isFormValid = _formKey.currentState?.validate() ?? false;
+
+    if (!isFormValid) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             isUrdu
-                ? 'برائے مہربانی تمام خانے پُر کریں!'
-                : 'Please fill all the fields!',
+                ? 'انویلڈ ای میل یا ادھوری معلومات — پہلے ای میل ٹھیک کریں!'
+                : 'Invalid email or missing fields — please fix before creating account!',
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (_passwordController.text != confirmPasswordController.text) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isUrdu
+                ? 'پاس ورڈ میل نہیں کھاتے!'
+                : 'Passwords do not match! Please check.',
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoginPressed = true;
+    });
+
+    final String email = _emailController.text.trim().toLowerCase();
+    final String password = _passwordController.text.trim();
+    final String childName = _nameController.text.trim();
+    final String selectedClassLabel = _selectedClass ?? 'Playgroup (PG)';
+
+    if (_selectedClass == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isUrdu
+                ? 'براہ کرم عمر 4 کے لیے Playgroup یا Kindergarten میں سے ایک کلاس منتخب کریں!'
+                : 'Please choose Playgroup (PG) or Kindergarten (KG) for age 4!',
           ),
         ),
       );
@@ -115,65 +294,99 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
     }
 
     try {
-      // Database mein Parent aur Child register karein
       await DatabaseHelper.instance.registerParentAndChild(
         email: email,
         password: password,
         childName: childName,
         age: _selectedAge,
-        classProgram: _selectedClass,
+        classProgram: selectedClassLabel,
         language: _selectedLang,
       );
 
-      // Bache ki profile fetch karein dashboard ke liye
-      List childrenProfiles =
-          await DatabaseHelper.instance.getChildrenForParent(email);
+      await _persistActiveParentEmail(email);
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isUrdu
-                  ? 'اکاؤنٹ اور بچے کا پروفائل کامیابی سے بن گیا! 🎉'
-                  : 'Account & Child Profile Created Successfully! 🎉',
-            ),
+      List childrenProfiles = const [];
+      try {
+        childrenProfiles =
+            await DatabaseHelper.instance.getChildrenForParent(email);
+      } catch (_) {}
+
+      final List<ChildProfileItem> mappedChildren = _mapEnrolledChildren(
+        childrenProfiles,
+        childName,
+        selectedClassLabel,
+      );
+
+      if (!mounted) return;
+      _clearFields();
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => WonderKidsWelcomeScreen(
+            children: mappedChildren,
           ),
-        );
-
-        // Fields clear karein
-        _clearFields();
-
-        // Direct Parent Dashboard par navigate karein
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ParentDashboardScreen(
-              parentEmail: email,
-              children: childrenProfiles,
-            ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isUrdu
+                ? 'اکاؤنٹ محفوظ نہیں ہو سکا، براہ کرم دوبارہ کوشش کریں۔'
+                : 'Could not create account right now. Please try again.',
           ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
-      }
-    }
-
-    Future.delayed(const Duration(milliseconds: 200), () {
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
       if (mounted) {
         setState(() {
           _isLoginPressed = false;
         });
         _jiggleMascot();
       }
-    });
+    }
+  }
+
+  InputDecoration _buildFieldDecoration({
+    required String hintText,
+    required IconData prefixIcon,
+    Widget? suffixIcon,
+  }) {
+    const OutlineInputBorder normalBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: Color(0xFFCBD5E1)),
+    );
+    const OutlineInputBorder errorBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: Colors.red, width: 2.0),
+    );
+
+    return InputDecoration(
+      hintText: hintText,
+      prefixIcon: Icon(
+        prefixIcon,
+        color: const Color(0xFF94A3B8),
+        size: 20,
+      ),
+      suffixIcon: suffixIcon,
+      enabledBorder: normalBorder,
+      focusedBorder: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+        borderSide: BorderSide(color: Color(0xFF2BB0E6), width: 1.6),
+      ),
+      errorBorder: errorBorder,
+      focusedErrorBorder: errorBorder,
+      errorStyle: const TextStyle(color: Colors.red, fontSize: 12),
+    );
   }
 
   @override
   void dispose() {
+    _emailFocusNode.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _nameController.dispose();
@@ -183,7 +396,7 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    bool isUrdu = _selectedLang == 'ur';
+    final bool isUrdu = _selectedLang == 'ur';
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCFAF5),
@@ -435,296 +648,338 @@ class _WonderKidsSignupScreenState extends State<WonderKidsSignupScreen> {
                             ),
                           ],
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isUrdu ? 'والدین کا ای میل' : "Parent's Email",
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              controller: _emailController,
-                              decoration: const InputDecoration(
-                                hintText: 'parent@example.com',
-                                prefixIcon: Icon(
-                                  Icons.mail_outline,
-                                  color: Color(0xFF94A3B8),
-                                  size: 20,
+                        child: Form(
+                          key: _formKey,
+                          autovalidateMode: _emailAutoValidate
+                              ? AutovalidateMode.onUserInteraction
+                              : AutovalidateMode.disabled,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isUrdu ? 'ای میل' : 'Email',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
                                 ),
-                                border: OutlineInputBorder(),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              isUrdu ? 'پاس ورڈ بنائیں' : 'Create Password',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              controller: _passwordController,
-                              obscureText: _obscurePassword,
-                              decoration: InputDecoration(
-                                hintText: '••••••••••••',
-                                prefixIcon: const Icon(
-                                  Icons.lock_outline,
-                                  color: Color(0xFF94A3B8),
-                                  size: 20,
+                              const SizedBox(height: 6),
+                              TextFormField(
+                                controller: _emailController,
+                                focusNode: _emailFocusNode,
+                                keyboardType: TextInputType.emailAddress,
+                                onChanged: (_) {
+                                  if (!_emailAutoValidate) {
+                                    setState(() => _emailAutoValidate = true);
+                                  }
+                                  _formKey.currentState?.validate();
+                                },
+                                validator: _validateEmail,
+                                decoration: _buildFieldDecoration(
+                                  hintText: isUrdu
+                                      ? 'اپنی ای میل درج کریں'
+                                      : 'Enter your email',
+                                  prefixIcon: Icons.mail_outline,
                                 ),
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                  onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                isUrdu ? 'پاس ورڈ بنائیں' : 'Create Password',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
                                 ),
-                                border: const OutlineInputBorder(),
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              isUrdu
-                                  ? 'پاس ورڈ کی تصدیق کریں'
-                                  : 'Confirm Password',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF40484D),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              controller: confirmPasswordController,
-                              obscureText: _obscureConfirmPassword,
-                              decoration: InputDecoration(
-                                hintText: '••••••••••••',
-                                prefixIcon: const Icon(
-                                  Icons.lock_outline,
-                                  color: Color(0xFF94A3B8),
-                                  size: 20,
-                                ),
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    _obscureConfirmPassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _obscureConfirmPassword =
-                                          !_obscureConfirmPassword;
-                                    });
-                                  },
-                                ),
-                                border: const OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              isUrdu ? 'بچے کا نام' : "Child's Name",
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              controller: _nameController,
-                              decoration: const InputDecoration(
-                                hintText: 'Sara Ahmed',
-                                prefixIcon: Icon(
-                                  Icons.sentiment_satisfied_outlined,
-                                  color: Color(0xFF94A3B8),
-                                  size: 20,
-                                ),
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              isUrdu ? 'بچے کی عمر (سال)' : "Child's Age (Years)",
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: ['3', '3.5', '4', '4.5', '5'].map((age) {
-                                bool isSelected = _selectedAge == age;
-                                return Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 3,
+                              const SizedBox(height: 6),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _obscurePassword,
+                                validator: (value) {
+                                  if ((value ?? '').trim().isEmpty) {
+                                    return isUrdu
+                                        ? 'پاس ورڈ درج کریں!'
+                                        : 'Please enter your password!';
+                                  }
+                                  return null;
+                                },
+                                decoration: _buildFieldDecoration(
+                                  hintText: isUrdu
+                                      ? 'پاس ورڈ درج کریں'
+                                      : 'Enter your password',
+                                  prefixIcon: Icons.lock_outline,
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
                                     ),
-                                    child: GestureDetector(
-                                      onTap: () =>
-                                          setState(() => _selectedAge = age),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 10,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isSelected
-                                              ? const Color(0xFF2BB0E6)
-                                              : const Color(0xFFF8FAFC),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          age,
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
+                                    onPressed: () => setState(
+                                      () => _obscurePassword = !_obscurePassword,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                isUrdu
+                                    ? 'پاس ورڈ کی تصدیق کریں'
+                                    : 'Confirm Password',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF40484D),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              TextFormField(
+                                controller: confirmPasswordController,
+                                obscureText: _obscureConfirmPassword,
+                                validator: (value) {
+                                  if ((value ?? '').trim().isEmpty) {
+                                    return isUrdu
+                                        ? 'پاس ورڈ دوبارہ درج کریں!'
+                                        : 'Please re-enter password!';
+                                  }
+                                  if (value != _passwordController.text) {
+                                    return isUrdu
+                                        ? 'پاس ورڈ میل نہیں کھاتے!'
+                                        : 'Passwords do not match!';
+                                  }
+                                  return null;
+                                },
+                                decoration: _buildFieldDecoration(
+                                  hintText: isUrdu
+                                      ? 'پاس ورڈ دوبارہ درج کریں'
+                                      : 'Re-enter password',
+                                  prefixIcon: Icons.lock_outline,
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      _obscureConfirmPassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        _obscureConfirmPassword =
+                                            !_obscureConfirmPassword;
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                isUrdu ? 'بچے کا نام' : "Child's Name",
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              TextFormField(
+                                controller: _nameController,
+                                validator: (value) {
+                                  if ((value ?? '').trim().isEmpty) {
+                                    return isUrdu
+                                        ? 'بچے کا نام درج کریں!'
+                                        : 'Please enter your child name!';
+                                  }
+                                  return null;
+                                },
+                                decoration: _buildFieldDecoration(
+                                  hintText: isUrdu
+                                      ? 'بچے کا نام درج کریں'
+                                      : 'Enter your child name',
+                                  prefixIcon: Icons.sentiment_satisfied_outlined,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                isUrdu ? 'بچے کی عمر (سال)' : "Child's Age (Years)",
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: ['3', '3.5', '4', '4.5', '5'].map((age) {
+                                  bool isSelected = _selectedAge == age;
+                                  return Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 3,
+                                      ),
+                                      child: GestureDetector(
+                                        onTap: () => _selectAgeAndSyncClass(age),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                          ),
+                                          decoration: BoxDecoration(
                                             color: isSelected
-                                                ? Colors.white
-                                                : Colors.black,
+                                                ? const Color(0xFF2BB0E6)
+                                                : const Color(0xFFF8FAFC),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              isUrdu
-                                  ? 'کلاس / پروگرام منتخب کریں'
-                                  : 'Select Class / Program',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(
-                                      () => _selectedClass = 'Playgroup (PG)',
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: _selectedClass == 'Playgroup (PG)'
-                                            ? const Color(0xFF2BB0E6)
-                                                .withOpacity(0.2)
-                                            : const Color(0xFFF8FAFC),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: _selectedClass ==
-                                                  'Playgroup (PG)'
-                                              ? const Color(0xFF2BB0E6)
-                                              : Colors.transparent,
-                                          width: 2,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          const Text(
-                                            '🎨',
-                                            style: TextStyle(fontSize: 22),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            isUrdu
-                                                ? 'پلے گروپ'
-                                                : 'Playgroup (PG)',
-                                            style: const TextStyle(
+                                          child: Text(
+                                            age,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
                                               fontWeight: FontWeight.bold,
-                                              fontSize: 12,
+                                              color: isSelected
+                                                  ? Colors.white
+                                                  : Colors.black,
                                             ),
                                           ),
-                                          Text(
-                                            isUrdu ? '(عمر 3-4)' : '(Ages 3-4)',
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              color: Colors.grey,
-                                            ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                              Text(
+                                isUrdu
+                                    ? 'کلاس / پروگرام منتخب کریں'
+                                    : 'Select Class / Program',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedClass = 'Playgroup (PG)';
+                                          if (_selectedAge == '4.5' ||
+                                              _selectedAge == '5') {
+                                            _selectedAge = '3';
+                                          }
+                                        });
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: _selectedClass == 'Playgroup (PG)'
+                                              ? const Color(0xFF2BB0E6)
+                                                  .withOpacity(0.2)
+                                              : const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: _selectedClass ==
+                                                    'Playgroup (PG)'
+                                                ? const Color(0xFF2BB0E6)
+                                                : Colors.transparent,
+                                            width: 2,
                                           ),
-                                        ],
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            const Text(
+                                              '🎨',
+                                              style: TextStyle(fontSize: 22),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              isUrdu
+                                                  ? 'پلے گروپ'
+                                                  : 'Playgroup (PG)',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                            Text(
+                                              isUrdu ? '(عمر 3-4)' : '(Ages 3-4)',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: GestureDetector(
-                                    onTap: () => setState(
-                                      () => _selectedClass =
-                                          'Kindergarten (KG)',
-                                    ),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: _selectedClass ==
-                                                'Kindergarten (KG)'
-                                            ? const Color(0xFF2BB0E6)
-                                                .withOpacity(0.2)
-                                            : const Color(0xFFF8FAFC),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedClass = 'Kindergarten (KG)';
+                                          if (_selectedAge == '3' ||
+                                              _selectedAge == '3.5') {
+                                            _selectedAge = '4.5';
+                                          }
+                                        });
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
                                           color: _selectedClass ==
                                                   'Kindergarten (KG)'
                                               ? const Color(0xFF2BB0E6)
-                                              : Colors.transparent,
-                                          width: 2,
+                                                  .withOpacity(0.2)
+                                              : const Color(0xFFF8FAFC),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: _selectedClass ==
+                                                    'Kindergarten (KG)'
+                                                ? const Color(0xFF2BB0E6)
+                                                : Colors.transparent,
+                                            width: 2,
+                                          ),
                                         ),
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          const Text(
-                                            '🚀',
-                                            style: TextStyle(fontSize: 22),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            isUrdu
-                                                ? 'کنڈرگارٹن'
-                                                : 'Kindergarten (KG)',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12,
+                                        child: Column(
+                                          children: [
+                                            const Text(
+                                              '🚀',
+                                              style: TextStyle(fontSize: 22),
                                             ),
-                                          ),
-                                          Text(
-                                            isUrdu ? '(عمر 4-5)' : '(Ages 4-5)',
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              color: Colors.grey,
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              isUrdu
+                                                  ? 'کنڈرگارٹن'
+                                                  : 'Kindergarten (KG)',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12,
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                            Text(
+                                              isUrdu ? '(عمر 4-5)' : '(Ages 4-5)',
+                                              style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 20),
 
                       // Primary CTA Button
                       GestureDetector(
-                        onTap: _handleSignup,
+                        onTap: _isLoginPressed ? null : _handleSignup,
                         child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(vertical: 16),

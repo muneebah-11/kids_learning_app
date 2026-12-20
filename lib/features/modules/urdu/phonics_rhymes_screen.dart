@@ -24,16 +24,22 @@ class PhonicItem {
 }
 
 String _resolvePhonicsGradeFromAge(dynamic childAge, dynamic childClass) {
-  final String classStr = (childClass ?? '').toString().toLowerCase();
-  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
     return 'kg';
   }
-  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
     return 'pg';
   }
 
-  final String ageStr = (childAge ?? '').toString();
-  final int? parsedAge = int.tryParse(ageStr.trim());
+  final String ageStr = (childAge ?? '').toString().trim();
+  final int? parsedAge = int.tryParse(ageStr);
   if (parsedAge != null) {
     return parsedAge >= 4 ? 'kg' : 'pg';
   }
@@ -68,6 +74,7 @@ class PhonicsAndRhymesScreen extends StatefulWidget {
 
 class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
   late String currentGrade; // 'pg' | 'kg'
+  late String childAllowedGrade; // 'pg' | 'kg' based on child's age/class
   int totalStars = 0;
   String? activePlayingCard;
   FlutterTts? flutterTts;
@@ -118,10 +125,14 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
     PhonicItem(char: 'ے', sound: '/badi-yeh/', title: 'ے سے لڑکے', subtitle: 'Y... Y... Larkay (Boys)', emoji: '👦', rhyme: 'ے سے لڑکے، خوشی سے گائیں!', themeColor: Color(0xFF006689)),
   ];
 
+  bool get _canEarnStarsInCurrentGrade => currentGrade == childAllowedGrade;
+
   @override
   void initState() {
     super.initState();
-    currentGrade = _resolvePhonicsGradeFromAge(widget.childAge, widget.childClass);
+    childAllowedGrade =
+        _resolvePhonicsGradeFromAge(widget.childAge, widget.childClass);
+    currentGrade = childAllowedGrade;
     _initTts();
     _loadUserProgressFromDatabase();
   }
@@ -143,8 +154,15 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
       final int childId = await _resolvePhonicsChildId(widget.childId);
       final report =
           await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+
       if (!mounted) return;
+
+      final String resolvedGrade =
+          _resolvePhonicsGradeFromAge(widget.childAge, widget.childClass);
+
       setState(() {
+        childAllowedGrade = resolvedGrade;
+        currentGrade = resolvedGrade;
         totalStars = report.totalStars;
       });
     } catch (e) {
@@ -152,11 +170,24 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
     }
   }
 
-  Future<void> _updateDatabaseStars(int addedStars, {String? itemKey}) async {
+  Future<bool> _updateDatabaseStars(int addedStars, {String? itemKey}) async {
+    if (!_canEarnStarsInCurrentGrade) {
+      return false;
+    }
+
     try {
       await db_helper.DatabaseHelper.instance.database;
       final int childId = await _resolvePhonicsChildId(widget.childId);
-      final String suffix = currentGrade == 'kg' ? 'kg' : 'pg';
+
+      final String actualGrade =
+          _resolvePhonicsGradeFromAge(widget.childAge, widget.childClass);
+      childAllowedGrade = actualGrade;
+
+      if (currentGrade != actualGrade) {
+        return false;
+      }
+
+      final String suffix = actualGrade == 'kg' ? 'kg' : 'pg';
       final String moduleKey = itemKey != null
           ? 'urdu_rhymes_${suffix}_$itemKey'
           : 'urdu_rhymes_$suffix';
@@ -171,19 +202,21 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
         minutesSpent: 1,
       );
 
-      final report =
+      final updatedReport =
           await db_helper.DatabaseHelper.instance.getReportForChild(childId);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
-        totalStars = report.totalStars;
+        totalStars = updatedReport.totalStars;
       });
+      return true;
     } catch (e) {
       debugPrint("Database update error: $e");
+      return false;
     }
   }
 
   Future<void> _triggerSound(String cardKey, String rhymeText) async {
-    await _updateDatabaseStars(5, itemKey: cardKey); // Adds +5 Stars per click
+    final bool earned = await _updateDatabaseStars(5, itemKey: cardKey);
 
     setState(() {
       activePlayingCard = cardKey;
@@ -200,22 +233,32 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.stars, color: Color(0xFF6A4300)),
-            const SizedBox(width: 8),
-            Text('واہ! شاندار تلفظ! (+5 Stars) — $rhymeText', style: const TextStyle(fontFamily: 'Amiri', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF6A4300))),
-          ],
+    if (earned) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.stars, color: Color(0xFF6A4300)),
+              SizedBox(width: 8),
+              Text(
+                'بہت خوب',
+                style: TextStyle(
+                  fontFamily: 'Amiri',
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF6A4300),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFFFFAA1D),
+          duration: const Duration(milliseconds: 1400),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
-        backgroundColor: const Color(0xFFFFAA1D),
-        duration: const Duration(milliseconds: 1600),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-    );
+      );
+    }
 
     Timer(const Duration(milliseconds: 2000), () {
       if (mounted) {
@@ -277,7 +320,11 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                                   borderRadius: BorderRadius.circular(22),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF004D68), size: 24),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Color(0xFF004D68),
+                                  size: 24,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -285,23 +332,54 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: const [
-                                Text('Phonics & Rhymes', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Colors.black)),
-                                Text('آواز اور کہانی', style: TextStyle(fontFamily: 'Amiri', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                                Text(
+                                  'Phonics & Rhymes',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                                Text(
+                                  'آواز اور کہانی',
+                                  style: TextStyle(
+                                    fontFamily: 'Amiri',
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.black,
+                                  ),
+                                ),
                               ],
                             ),
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFFDDB6),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.stars, size: 18, color: Color(0xFF845400)),
+                              const Icon(
+                                Icons.stars,
+                                size: 18,
+                                color: Color(0xFF845400),
+                              ),
                               const SizedBox(width: 4),
-                              Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),
+                              Text(
+                                '$totalStars',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF2A1800),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -316,38 +394,6 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
               child: Column(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x0F006689), blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: Row(
-                      children: [
-                        const CircleAvatar(
-                          radius: 24,
-                          backgroundColor: Color(0xFFFFDDB6),
-                          child: Text('🐣', style: TextStyle(fontSize: 26)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: const [
-                              Text('بلبل میاں (Mimi) • رہنما دوست', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
-                              SizedBox(height: 2),
-                              Text(
-                                'آوازیں سنیں اور ساتھ ساتھ گائیں!\nListen closely to sounds & sing along!',
-                                style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF40484D)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEAE8E2),
@@ -361,17 +407,21 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                             child: Container(
                               height: 48,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'pg' ? const Color(0xFF006689) : Colors.transparent,
+                                color: currentGrade == 'pg'
+                                    ? const Color(0xFF006689)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '👶 Play Group (ا سے س)',
+                                '👶 پلے گروپ (3-4)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'pg' ? Colors.white : const Color(0xFF40484D),
+                                  color: currentGrade == 'pg'
+                                      ? Colors.white
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -383,17 +433,21 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                             child: Container(
                               height: 48,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'kg' ? const Color(0xFFFFAA1D) : Colors.transparent,
+                                color: currentGrade == 'kg'
+                                    ? const Color(0xFFFFAA1D)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '🎒 Kindergarten (ش سے ے)',
+                                '🎒 کے جی (4-5)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'kg' ? const Color(0xFF6A4300) : const Color(0xFF40484D),
+                                  color: currentGrade == 'kg'
+                                      ? const Color(0xFF6A4300)
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -407,7 +461,8 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: activeList.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 14),
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 14),
                     itemBuilder: (context, index) {
                       final item = activeList[index];
                       final cardKey = '${currentGrade}_$index';
@@ -418,7 +473,13 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(24),
-                          boxShadow: const [BoxShadow(color: Color(0x10006689), offset: Offset(0, 6), blurRadius: 16)],
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x10006689),
+                              offset: Offset(0, 6),
+                              blurRadius: 16,
+                            ),
+                          ],
                         ),
                         child: Column(
                           children: [
@@ -435,23 +496,60 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                                         borderRadius: BorderRadius.circular(16),
                                       ),
                                       alignment: Alignment.center,
-                                      child: Text(item.char, style: TextStyle(fontFamily: 'Amiri', fontSize: 28, fontWeight: FontWeight.bold, color: item.themeColor)),
+                                      child: Text(
+                                        item.char,
+                                        style: TextStyle(
+                                          fontFamily: 'Amiri',
+                                          fontSize: 28,
+                                          fontWeight: FontWeight.bold,
+                                          color: item.themeColor,
+                                        ),
+                                      ),
                                     ),
                                     const SizedBox(width: 12),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFFF0EEE8),
-                                            borderRadius: BorderRadius.circular(10),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
                                           ),
-                                          child: Text('Sound: ${item.sound}', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: item.themeColor)),
+                                          child: Text(
+                                            'Sound: ${item.sound}',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: item.themeColor,
+                                            ),
+                                          ),
                                         ),
                                         const SizedBox(height: 4),
-                                        Text(item.title, style: TextStyle(fontFamily: 'Amiri', fontSize: 22, fontWeight: FontWeight.bold, color: item.themeColor)),
-                                        Text(item.subtitle, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF40484D))),
+                                        Text(
+                                          item.title,
+                                          style: TextStyle(
+                                            fontFamily: 'Amiri',
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.bold,
+                                            color: item.themeColor,
+                                          ),
+                                        ),
+                                        Text(
+                                          item.subtitle,
+                                          style: const TextStyle(
+                                            fontFamily: 'Nunito Sans',
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF40484D),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ],
@@ -464,7 +562,10 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(item.emoji, style: const TextStyle(fontSize: 28)),
+                                  child: Text(
+                                    item.emoji,
+                                    style: const TextStyle(fontSize: 28),
+                                  ),
                                 ),
                               ],
                             ),
@@ -477,13 +578,29 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.music_note, color: Color(0xFF004D68), size: 20),
+                                  const Icon(
+                                    Icons.music_note,
+                                    color: Color(0xFF004D68),
+                                    size: 20,
+                                  ),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(item.rhyme, style: const TextStyle(fontFamily: 'Amiri', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
+                                    child: Text(
+                                      item.rhyme,
+                                      style: const TextStyle(
+                                        fontFamily: 'Amiri',
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF004D68),
+                                      ),
+                                    ),
                                   ),
                                   if (isPlaying)
-                                    const Icon(Icons.multitrack_audio, color: Color(0xFFFFAA1D), size: 22),
+                                    const Icon(
+                                      Icons.multitrack_audio,
+                                      color: Color(0xFFFFAA1D),
+                                      size: 22,
+                                    ),
                                 ],
                               ),
                             ),
@@ -493,26 +610,50 @@ class _PhonicsAndRhymesScreenState extends State<PhonicsAndRhymesScreen> {
                               height: 48,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: isPlaying ? const Color(0xFF73FDA3) : const Color(0xFFFFAA1D),
-                                  foregroundColor: isPlaying ? const Color(0xFF00210D) : const Color(0xFF6A4300),
+                                  backgroundColor: isPlaying
+                                      ? const Color(0xFF73FDA3)
+                                      : const Color(0xFFFFAA1D),
+                                  foregroundColor: isPlaying
+                                      ? const Color(0xFF00210D)
+                                      : const Color(0xFF6A4300),
                                   elevation: 0,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
-                                onPressed: () => _triggerSound(cardKey, item.rhyme),
+                                onPressed: () =>
+                                    _triggerSound(cardKey, item.rhyme),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     const Icon(Icons.volume_up, size: 20),
                                     const SizedBox(width: 8),
-                                    const Text('🔊 Listen & Play (آواز سنیں)', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
+                                    const Text(
+                                      '🔊 Listen & Play (آواز سنیں)',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                                     const SizedBox(width: 8),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: Colors.white.withOpacity(0.3),
                                         borderRadius: BorderRadius.circular(10),
                                       ),
-                                      child: const Text('+5 ⭐', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.w900)),
+                                      child: const Text(
+                                        '+5 ⭐',
+                                        style: TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),

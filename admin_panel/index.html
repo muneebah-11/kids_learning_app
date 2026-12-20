@@ -64,16 +64,21 @@
     .path-hint {
       margin-top: 8px; font-size: 12px; color: var(--muted);
     }
-    .action-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .action-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .toolbar-row {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-top: 12px;
+    }
   </style>
 </head>
 <body>
   <header>
     <div>
       <h1>Kids Learning App Admin Panel</h1>
-      <small>Dynamic Content Control, Learning Sections, Media, Islamic Content &amp; User Progress</small>
+      <small>Dynamic Content Control, Learning Sections, Islamic Content &amp; User Progress</small>
     </div>
     <div class="header-actions">
+      <button class="btn-light" onclick="restoreDefaultContent()">Restore Default Content</button>
       <button class="btn-light" onclick="document.getElementById('importFile').click()">Import JSON</button>
       <input type="file" id="importFile" accept=".json" class="hidden" onchange="importConfig(event)" />
       <button class="btn-accent" onclick="exportConfig()">Export app_config.json</button>
@@ -84,13 +89,12 @@
     <div class="tabs">
       <button class="tab active" onclick="switchTab('modulesTab', this)">1. Learning Sections</button>
       <button class="tab" onclick="switchTab('quizTab', this)">2. Content &amp; Quiz CRUD</button>
-      <button class="tab" onclick="switchTab('mediaTab', this)">3. Upload Media Files</button>
-      <button class="tab" onclick="switchTab('islamicTab', this)">4. Islamic Content</button>
-      <button class="tab" onclick="switchTab('usersTab', this)">5. User Data &amp; Progress</button>
-      <button class="tab" onclick="switchTab('feedbackTab', this)">6. Feedback Inbox</button>
+      <button class="tab" onclick="switchTab('islamicTab', this)">3. Islamic Content</button>
+      <button class="tab" onclick="switchTab('usersTab', this)">4. User Data &amp; Progress</button>
+      <button class="tab" onclick="switchTab('feedbackTab', this)">5. Feedback Inbox</button>
     </div>
 
-    <!-- 1. Manage Learning Sections (Add / Edit / Toggle / Delete) -->
+    <!-- 1. Manage Learning Sections -->
     <div id="modulesTab" class="card">
       <h2>Manage Learning Sections (Add / Update / Delete)</h2>
       <div class="grid-3">
@@ -114,54 +118,126 @@
 
     <!-- 2. Add / Update / Delete Content & Quiz -->
     <div id="quizTab" class="card hidden">
-      <h2>Add / Update / Delete Content &amp; Quiz Items</h2>
+      <h2>Add / Update / Delete Content &amp; Quiz Items (All Modules)</h2>
       <div class="grid-3">
-        <div><label>Item / Question ID</label><input id="qId" placeholder="e.g. q2" /></div>
-        <div><label>Section / Module ID</label><input id="qModId" placeholder="english_abc" /></div>
-        <div><label>Correct Answer</label><input id="qCorrect" placeholder="Eyes" /></div>
-        <div><label>Content / Question (English)</label><input id="qEn" placeholder="Which part helps us see?" /></div>
-        <div><label>Content / Question (Urdu)</label><input id="qUr" placeholder="ہم کس حصے سے دیکھتے ہیں؟" /></div>
-        <div><label>Options (Comma separated)</label><input id="qOptions" placeholder="Eyes, Ears, Hands" /></div>
+        <div><label>Item / Question ID</label><input id="qId" placeholder="e.g. eng_q1 or demo_q1" /></div>
+        <div>
+          <label>Section / Module ID</label>
+          <select id="qModId" onchange="syncScreenDropdownByModule()">
+            <option value="english_abc">English (english_abc)</option>
+            <option value="urdu_haroof">Urdu (urdu_haroof)</option>
+            <option value="numbers">Numbers &amp; Math (numbers)</option>
+            <option value="body_parts">Body Parts (body_parts)</option>
+            <option value="shapes_colors">Shapes &amp; Colors (shapes_colors)</option>
+            <option value="islamic_learning">Islamic Learning (islamic_learning)</option>
+            <option value="moral_stories">Moral Stories (moral_stories)</option>
+          </select>
+        </div>
+        <div>
+          <label>Age Section (3-4 or 4-5)</label>
+          <select id="qAgeGroup">
+            <option value="3-4">3-4 Years (PG)</option>
+            <option value="4-5">4-5 Years (KG)</option>
+          </select>
+        </div>
+        <div>
+          <label>Sub-Module / Screen Tag</label>
+          <select id="qSubModule">
+            <optgroup label="English (english_abc)">
+              <option value="learn_alphabets">learn_alphabets (Learn Alphabets)</option>
+              <option value="word_association">word_association (Word Association)</option>
+              <option value="pronunciation_rhymes">pronunciation_rhymes (Pronunciation &amp; Rhymes)</option>
+              <option value="fun_activities_puzzles">fun_activities_puzzles (Fun Activities &amp; Puzzles)</option>
+              <option value="writing_tracing_pad">writing_tracing_pad (Writing &amp; Tracing Pad)</option>
+            </optgroup>
+            <optgroup label="Urdu (urdu_haroof)">
+              <option value="learn_haroof">learn_haroof (Haroof-e-Tahajji)</option>
+              <option value="word_explorer">word_explorer (Word Explorer)</option>
+              <option value="writing_slate">writing_slate (Writing &amp; Tracing)</option>
+              <option value="phonics_rhymes">phonics_rhymes (Phonics &amp; Stories)</option>
+            </optgroup>
+            <optgroup label="Numbers & Math (numbers)">
+              <option value="counting_objects">counting_objects (Counting Objects)</option>
+              <option value="find_numbers">find_numbers (Find Numbers)</option>
+              <option value="tracing_write">tracing_write (Tracing &amp; Writing)</option>
+              <option value="match_puzzle">match_puzzle (Match Puzzle)</option>
+              <option value="drag_drop_counting">drag_drop_counting (Drag &amp; Drop Counting)</option>
+            </optgroup>
+            <optgroup label="Body Parts (body_parts)">
+              <option value="body_parts_main">body_parts_main (Body Parts 3-4 / 4-5)</option>
+            </optgroup>
+            <optgroup label="Shapes & Colors (shapes_colors)">
+              <option value="shapes_colors_main">shapes_colors_main (Shapes &amp; Colors 3-4 / 4-5)</option>
+            </optgroup>
+            <optgroup label="Islamic Learning (islamic_learning)">
+              <option value="islamic_basic_duas">islamic_basic_duas (Basic Duas)</option>
+              <option value="islamic_kalma">islamic_kalma (Kalma)</option>
+              <option value="islamic_short_surahs">islamic_short_surahs (Short Surahs)</option>
+              <option value="islamic_namaz">islamic_namaz (Namaz Learning)</option>
+            </optgroup>
+            <optgroup label="Moral Stories (moral_stories)">
+              <option value="english_stories">english_stories (English Stories)</option>
+              <option value="urdu_stories">urdu_stories (Urdu Stories)</option>
+            </optgroup>
+          </select>
+        </div>
+        <div>
+          <label>Item Type</label>
+          <select id="qType">
+            <option value="quiz">Quiz Question</option>
+            <option value="lesson">Lesson / Content Item</option>
+          </select>
+        </div>
+        <div><label>Correct Answer / Key Value</label><input id="qCorrect" placeholder="e.g. Apple or A" /></div>
+        <div><label>Content / Question (English)</label><input id="qEn" placeholder="Which letter is for Apple?" /></div>
+        <div><label>Content / Question (Urdu)</label><input id="qUr" placeholder="سیب کس حرف سے آتا ہے؟" /></div>
+        <div><label>Options (Comma separated)</label><input id="qOptions" placeholder="A, B, C" /></div>
+        <div><label>Display Order</label><input id="qOrder" type="number" value="1" /></div>
       </div>
-      <div style="margin-top:12px;">
-        <button class="btn-primary" onclick="saveQuiz()">Save / Update Content</button>
+
+      <div class="path-hint">
+        Demo Tip: Koi bhi test item add/edit karne ke baad delete karein ya upar <strong>Restore Default Content</strong> dabayein, phir app mein hot restart (<code>R</code>) karein.
       </div>
+
+      <div class="toolbar-row">
+        <div class="action-group">
+          <button class="btn-primary" onclick="saveQuiz()">Save / Update Content</button>
+          <button class="btn-light" onclick="clearQuizForm()">Clear Form</button>
+          <button class="btn-light" onclick="restoreDefaultContent()">Restore Default Quiz/Content</button>
+        </div>
+        <div class="action-group">
+          <div>
+            <label for="qFilterMod">Filter by Module</label>
+            <select id="qFilterMod" onchange="renderQuizTable()">
+              <option value="ALL">All Modules</option>
+              <option value="english_abc">english_abc</option>
+              <option value="urdu_haroof">urdu_haroof</option>
+              <option value="numbers">numbers</option>
+              <option value="body_parts">body_parts</option>
+              <option value="shapes_colors">shapes_colors</option>
+              <option value="islamic_learning">islamic_learning</option>
+              <option value="moral_stories">moral_stories</option>
+            </select>
+          </div>
+          <div>
+            <label for="qFilterAge">Filter by Age Group</label>
+            <select id="qFilterAge" onchange="renderQuizTable()">
+              <option value="ALL">All Ages (3-4 &amp; 4-5)</option>
+              <option value="3-4">3-4 Years</option>
+              <option value="4-5">4-5 Years</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       <table>
         <thead>
-          <tr><th>ID</th><th>Section</th><th>Content / Question</th><th>Correct</th><th>Options</th><th>Actions</th></tr>
+          <tr><th>Order</th><th>ID</th><th>Section</th><th>Age</th><th>Sub-Module</th><th>Type</th><th>Content / Question</th><th>Correct</th><th>Options</th><th>Actions</th></tr>
         </thead>
         <tbody id="quizTable"></tbody>
       </table>
     </div>
 
-    <!-- 3. Upload Media Files -->
-    <div id="mediaTab" class="card hidden">
-      <h2>Upload &amp; Register Media Files (Audio / Images)</h2>
-      <div class="grid-3">
-        <div><label>Media ID</label><input id="mediaId" placeholder="e.g. alif_audio" /></div>
-        <div><label>Section / Module ID</label><input id="mediaModId" placeholder="urdu_haroof" /></div>
-        <div><label>Media Type</label>
-          <select id="mediaType">
-            <option value="audio">Audio (MP3/OGG/WAV)</option>
-            <option value="image">Image (PNG/JPG)</option>
-          </select>
-        </div>
-        <div><label>Select Local File (Optional)</label><input id="mediaFilePicker" type="file" accept="audio/*,image/*" onchange="onMediaFilePicked(event)" /></div>
-        <div><label>App Asset Path</label><input id="mediaPath" placeholder="assets/images/haroof_letters.png" /></div>
-        <div><label>Label / Title</label><input id="mediaLabel" placeholder="Alif Pronunciation" /></div>
-      </div>
-      <div style="margin-top:12px;">
-        <button class="btn-primary" onclick="saveMedia()">Save / Update Media</button>
-      </div>
-      <table>
-        <thead>
-          <tr><th>ID</th><th>Section</th><th>Type</th><th>Asset Path</th><th>Label</th><th>Actions</th></tr>
-        </thead>
-        <tbody id="mediaTable"></tbody>
-      </table>
-    </div>
-
-    <!-- 4. Manage Islamic Content -->
     <div id="islamicTab" class="card hidden">
       <h2>Manage Islamic Content (Basic Duas, Kalma, Short Surahs, Namaz Learning)</h2>
       <div class="grid-3">
@@ -185,17 +261,9 @@
         <div><label>Arabic / Main Text</label><input id="islArabic" placeholder="بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ" /></div>
         <div><label>English Title / Meaning</label><input id="islEn" placeholder="In the name of Allah" /></div>
         <div><label>Urdu Title / Meaning</label><input id="islUr" placeholder="اللہ کے نام سے شروع" /></div>
-        <div>
-          <label>Image Path</label>
-          <input id="islImage" placeholder="e.g. assets/images/dua_eating.png" />
-        </div>
+        <div><label>Image Path</label><input id="islImage" placeholder="e.g. assets/images/dua_eating.png" /></div>
         <div><label>Display Order</label><input id="islOrder" type="number" value="1" /></div>
       </div>
-
-      <div class="path-hint">
-        Example: <code>assets/images/dua_eating.png</code> (save your image inside <code>assets/images/</code> and paste its path here).
-      </div>
-
       <div style="margin-top:12px;">
         <button class="btn-primary" onclick="saveIslamic()">Save / Update Islamic Item</button>
       </div>
@@ -207,39 +275,56 @@
       </table>
     </div>
 
-    <!-- 5. Manage User Data & Progress -->
     <div id="usersTab" class="card hidden">
-      <h2>Manage User Data, Progress &amp; Stars Rules</h2>
-      <div class="grid-3">
-        <div><label>Config Version</label><input id="cfgVersion" value="1.0.0" /></div>
-        <div><label>Stars per Lesson Complete</label><input id="cfgLessonStars" type="number" value="10" /></div>
-        <div><label>Stars per Quiz Correct</label><input id="cfgQuizStars" type="number" value="5" /></div>
-        <div><label>Daily Screen Cap (Minutes)</label><input id="cfgDailyCap" type="number" value="45" /></div>
-      </div>
-      <div style="margin-top:12px;">
-        <button class="btn-primary" onclick="saveRewards()">Update Stars &amp; Progress Rules</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <h2 style="margin-bottom:4px;">Live Learner Progress (Day-by-Day)</h2>
+          <p style="font-size:13px; color:var(--muted); margin:0;">Aaj ki date upar show hoti hai; dropdown ya dates se pichli dates ka kaam bhi dekh sakti hain.</p>
+        </div>
+        <div class="action-group">
+          <div>
+            <label for="progressDateDropdown" style="margin-bottom:2px;">Select Date</label>
+            <select id="progressDateDropdown" onchange="onProgressDateSelect(this.value)" style="width:auto; min-width:170px; padding:8px 12px; font-size:13px;">
+              <option value="TODAY">Today (Loading...)</option>
+              <option value="ALL">All Dates</option>
+            </select>
+          </div>
+          <button class="btn-primary btn-sm" onclick="loadFirestoreUserProgress()" style="margin-top:16px;">Refresh Progress</button>
+        </div>
       </div>
 
-      <h3 style="margin-top:20px; color:var(--primary); font-size:15px;">Learner Progress Records</h3>
-      <div class="grid-3">
-        <div><label>Learner / Child Name</label><input id="progName" placeholder="e.g. Ansa" /></div>
-        <div><label>Age Group</label><input id="progAge" placeholder="3-4 Years" /></div>
-        <div><label>Earned Stars</label><input id="progStars" type="number" value="0" /></div>
-        <div><label>Completed Lessons</label><input id="progLessons" type="number" value="0" /></div>
-        <div><label>Last Active Module</label><input id="progModule" placeholder="english_abc" /></div>
+      <div class="grid-3" style="margin-top:14px;">
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px;">
+          <div style="font-size:12px; color:var(--muted); font-weight:700;">ACTIVE LEARNERS</div>
+          <div id="statTotalLearners" style="font-size:22px; font-weight:800; color:var(--primary); margin-top:4px;">0</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px;">
+          <div style="font-size:12px; color:var(--muted); font-weight:700;">TOTAL STARS EARNED</div>
+          <div id="statTotalStars" style="font-size:22px; font-weight:800; color:#845400; margin-top:4px;">0</div>
+        </div>
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:12px;">
+          <div style="font-size:12px; color:var(--muted); font-weight:700;">LESSONS COMPLETED</div>
+          <div id="statTotalLessons" style="font-size:22px; font-weight:800; color:#006d39; margin-top:4px;">0</div>
+        </div>
       </div>
-      <div style="margin-top:12px;">
-        <button class="btn-primary" onclick="saveProgressRecord()">Save / Update Learner Progress</button>
-      </div>
+
       <table>
         <thead>
-          <tr><th>Learner</th><th>Age</th><th>Stars</th><th>Lessons</th><th>Last Module</th><th>Actions</th></tr>
+          <tr>
+            <th>Date</th>
+            <th>Learner</th>
+            <th>Age Group</th>
+            <th>Stars Earned</th>
+            <th>Lessons</th>
+            <th>Last Module</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
         </thead>
         <tbody id="progressTable"></tbody>
       </table>
     </div>
 
-    <!-- 6. Feedback Inbox -->
     <div id="feedbackTab" class="card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div>
@@ -266,8 +351,11 @@
       collection,
       getDocs,
       doc,
+      setDoc,
       updateDoc,
-      deleteDoc
+      deleteDoc,
+      query,
+      orderBy
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -280,6 +368,28 @@
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
+    window.db = db;
+    window.fsModular = { collection, doc, setDoc, deleteDoc, getDocs, query, orderBy };
+
+    window.syncQuizItemsToFirestore = async function syncQuizItemsToFirestore(items) {
+      if (!Array.isArray(items)) return;
+      for (const item of items) {
+        if (!item || !item.id) continue;
+        await setDoc(doc(db, "quiz_items", String(item.id)), {
+          ...item,
+          updatedAt: new Date().toISOString(),
+        }, { merge: true });
+      }
+    };
+
+    window.deleteQuizItemFromFirestore = async function deleteQuizItemFromFirestore(itemId) {
+      if (!itemId) return;
+      await deleteDoc(doc(db, "quiz_items", String(itemId)));
+    };
+
+    if (typeof window.syncLearningSectionsFromFirestore === "function") {
+      window.syncLearningSectionsFromFirestore();
+    }
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -299,6 +409,160 @@
       }
       return "—";
     }
+
+    function getLocalTodayString() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    let allProgressDocs = [];
+    let selectedProgressDate = getLocalTodayString();
+
+    function extractDocDate(item) {
+      const rawDate = String(item.progressDate || item.progress_date || "").trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return rawDate;
+      const isoSource = item.updatedAt || item.createdAtLocal || "";
+      if (isoSource) {
+        const d = new Date(isoSource);
+        if (!Number.isNaN(d.getTime())) {
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          return `${y}-${m}-${day}`;
+        }
+      }
+      if (item.createdAt && typeof item.createdAt.toDate === "function") {
+        const d = item.createdAt.toDate();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+      return "No Date";
+    }
+
+    function populateProgressDateDropdown() {
+      const dropdown = document.getElementById("progressDateDropdown");
+      if (!dropdown) return;
+
+      const todayStr = getLocalTodayString();
+      const docDates = Array.from(
+        new Set(allProgressDocs.map((d) => extractDocDate(d)).filter(Boolean))
+      ).sort((a, b) => b.localeCompare(a));
+
+      if (!docDates.includes(todayStr)) {
+        docDates.unshift(todayStr);
+      }
+
+      const options = [
+        `<option value="ALL">All Dates (${allProgressDocs.length})</option>`,
+        ...docDates.map((dt) => {
+          const count = allProgressDocs.filter((x) => extractDocDate(x) === dt).length;
+          const label = dt === todayStr ? `Today (${dt}) - ${count}` : `${dt} - ${count}`;
+          return `<option value="${escapeHtml(dt)}">${escapeHtml(label)}</option>`;
+        })
+      ];
+
+      dropdown.innerHTML = options.join("");
+      if (selectedProgressDate !== "ALL" && !docDates.includes(selectedProgressDate)) {
+        selectedProgressDate = todayStr;
+      }
+      dropdown.value = selectedProgressDate;
+    }
+
+    function renderFilteredUserProgress() {
+      const tbody = document.getElementById("progressTable");
+      if (!tbody) return;
+
+      const filtered = selectedProgressDate === "ALL"
+        ? allProgressDocs
+        : allProgressDocs.filter((item) => extractDocDate(item) === selectedProgressDate);
+
+      const totalStars = filtered.reduce((acc, x) => acc + (Number(x.stars ?? x.stars_earned ?? 0) || 0), 0);
+      const totalLessons = filtered.reduce((acc, x) => acc + (Number(x.lessons ?? x.completed_lessons ?? 0) || 0), 0);
+
+      const learnersEl = document.getElementById("statTotalLearners");
+      const starsEl = document.getElementById("statTotalStars");
+      const lessonsEl = document.getElementById("statTotalLessons");
+      if (learnersEl) learnersEl.textContent = String(filtered.length);
+      if (starsEl) starsEl.textContent = String(totalStars);
+      if (lessonsEl) lessonsEl.textContent = String(totalLessons);
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">Is date (${escapeHtml(selectedProgressDate)}) ke liye koi progress record nahi mila. Upar dropdown se "All Dates" ya doosri date select karein.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((item) => {
+        const docDate = extractDocDate(item);
+        const learnerName = item.name || item.child_name || item.childName || item.id;
+        const ageGroup = item.ageGroup || item.age_group || "—";
+        const stars = Number(item.stars ?? item.stars_earned ?? 0) || 0;
+        const lessons = Number(item.lessons ?? item.completed_lessons ?? 0) || 0;
+        const lastModule = item.lastModule || item.last_module || item.subjectKey || "—";
+        const statusText = (stars > 0 || lessons > 0) ? "Actively Learning" : "Started";
+
+        return `
+          <tr>
+            <td><strong>${escapeHtml(docDate)}</strong></td>
+            <td><strong>${escapeHtml(learnerName)}</strong></td>
+            <td>${escapeHtml(ageGroup)}</td>
+            <td><span class="badge">★ ${escapeHtml(stars)}</span></td>
+            <td>${escapeHtml(lessons)}</td>
+            <td>${escapeHtml(lastModule)}</td>
+            <td><span class="badge badge-resolved">${escapeHtml(statusText)}</span></td>
+            <td>
+              <button class="btn-danger btn-sm" onclick="deleteFirestoreProgress('${escapeHtml(item.id)}')">Delete</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    window.onProgressDateSelect = function onProgressDateSelect(val) {
+      selectedProgressDate = val || getLocalTodayString();
+      renderFilteredUserProgress();
+    };
+
+    window.loadFirestoreUserProgress = async function loadFirestoreUserProgress() {
+      const tbody = document.getElementById("progressTable");
+      if (!tbody) return;
+
+      tbody.innerHTML = `<tr><td colspan="8" style="color:var(--muted);">Loading learner progress from Firestore...</td></tr>`;
+
+      try {
+        const snap = await getDocs(collection(db, "user_progress"));
+        const docs = [];
+        snap.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+
+        docs.sort((a, b) => {
+          const dA = extractDocDate(a);
+          const dB = extractDocDate(b);
+          if (dB !== dA) return dB.localeCompare(dA);
+          return (Number(b.stars ?? 0) || 0) - (Number(a.stars ?? 0) || 0);
+        });
+
+        allProgressDocs = docs;
+        populateProgressDateDropdown();
+        renderFilteredUserProgress();
+      } catch (err) {
+        console.error("Failed to load Firestore user_progress:", err);
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger);">Error loading progress: ${escapeHtml(err.message || err)}</td></tr>`;
+      }
+    };
+
+    window.deleteFirestoreProgress = async function deleteFirestoreProgress(docId) {
+      try {
+        await deleteDoc(doc(db, "user_progress", docId));
+        await window.loadFirestoreUserProgress();
+      } catch (err) {
+        console.error("Failed to delete progress doc:", err);
+        alert("Could not delete progress record: " + (err.message || err));
+      }
+    };
 
     window.loadFirestoreFeedbacks = async function loadFirestoreFeedbacks() {
       const tbody = document.getElementById("feedbackTable");
@@ -369,6 +633,13 @@
       }
     };
 
+    const usersTabBtn = document.querySelector("button[onclick*=\"usersTab\"]");
+    if (usersTabBtn) {
+      usersTabBtn.addEventListener("click", () => {
+        setTimeout(() => window.loadFirestoreUserProgress(), 50);
+      });
+    }
+
     const feedbackTabBtn = document.querySelector("button[onclick*=\"feedbackTab\"]");
     if (feedbackTabBtn) {
       feedbackTabBtn.addEventListener("click", () => {
@@ -376,9 +647,8 @@
       });
     }
 
+    window.loadFirestoreUserProgress();
     window.loadFirestoreFeedbacks();
   </script>
 </body>
 </html>
-
-

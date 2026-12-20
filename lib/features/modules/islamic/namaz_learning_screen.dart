@@ -67,12 +67,12 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
   late FlutterTts flutterTts;
 
   final List<NamazStepModel> _baseNamazStepsList = const [
-    // --- PLAY GROUP (PG: STEPS 1-3) ---
+    // --- PLAY GROUP (3-4): STEPS 1-3 ---
     NamazStepModel(
       id: 'base_1',
       num: 1,
       titleEn: 'Niyat & Takbeer',
-      titleUr: 'نیت اور تکبیر',
+      titleUr: 'نیت اور تکبیرِ تحریمہ',
       arabicText: 'اَللّٰهُ أَكْبَرُ',
       arabicSubtitle: 'Allahu Akbar',
       meaningEn:
@@ -87,16 +87,16 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     NamazStepModel(
       id: 'base_2',
       num: 2,
-      titleEn: 'Qiyam (Sana & Surah)',
-      titleUr: 'قیام میں کھڑے ہونا (ثنا اور سورۃ)',
+      titleEn: 'Qiyam (Sana & Al-Fatihah)',
+      titleUr: 'قیام (ثنا اور سورۃ الفاتحہ)',
       arabicText:
-          'سُبْحَانَكَ اللّٰهُمَّ وَبِحَمْدِكَ وَتَبَارَكَ اسْمُكَ وَتَعَالَىٰ جَدُّكَ وَلَا إِلٰهَ غَيْرُكَ',
+          'سُبْحَانَكَ اللّٰهُمَّ وَبِحَمْدِكَ وَتَبَارَكَ اسْمُكَ وَتَعَالَىٰ جَدُّكَ وَلَا إِلٰهَ غَيْرُكَ ۝ بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ ۝ الْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِيْنَ',
       arabicSubtitle:
-          "SubhanakAllahumma wa bihamdika wa tabarakasmuka wa ta'ala jadduka wa la ilaha ghayruk",
+          "SubhanakAllahumma wa bihamdika • Bismillahir-Rahmanir-Rahim",
       meaningEn:
-          'Meaning: Recite Sana first. Then recite Surah Al-Fatiha and a short Surah peacefully while standing.',
+          'Meaning: Recite Sana and Surah Al-Fatihah calmly while standing with folded hands.',
       meaningUr:
-          'پہلے ثنا پڑھیں۔ اس کے بعد سکون سے کھڑے ہو کر سورۃ الفاتحہ اور کوئی سورت تلاوت کریں۔',
+          'ہاتھ باندھ کر سکون سے کھڑے ہوں، ثنا اور سورۃ الفاتحہ آرام سے پڑھیں۔',
       rewardStars: 2,
       durationSec: 35,
       assetImagePath: 'assets/images/namaz_step_2.png',
@@ -105,25 +105,25 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     NamazStepModel(
       id: 'base_3',
       num: 3,
-      titleEn: 'Ruku',
+      titleEn: 'Ruku (Bowing)',
       titleUr: 'رکوع میں جھکنا',
       arabicText: 'سُبْحَانَ رَبِّيَ الْعَظِيمِ',
       arabicSubtitle: 'Subhana Rabbiyal Azeem (x3)',
       meaningEn:
-          'Meaning: Glory be to my Lord, the Most Magnificent. Bow respectfully keeping your back flat and level.',
+          'Meaning: Glory be to my Lord, the Most Magnificent. Bow respectfully keeping your back flat and hands on knees.',
       meaningUr:
-          'پاک ہے میرا رب جو بڑی عظمت والا ہے۔ گھٹنوں پر مضبوطی سے ہاتھ رکھ کر ادب کے ساتھ جھکیں۔',
+          'پاک ہے میرا رب جو بڑی عظمت والا ہے۔ کمر سیدھی رکھ کر گھٹنوں پر ہاتھ رکھیں اور رکوع کریں۔',
       rewardStars: 1,
       durationSec: 20,
       assetImagePath: 'assets/images/namaz_step_3.png',
       stage: 'pg',
     ),
 
-    // --- KINDERGARTEN (KG: STEPS 4-6) ---
+    // --- KINDERGARTEN (4-5): STEPS 4-6 ---
     NamazStepModel(
       id: 'base_4',
       num: 4,
-      titleEn: 'Sajdah',
+      titleEn: 'Sajdah (Prostration)',
       titleUr: 'سجدہ کرنا',
       arabicText: 'سُبْحَانَ رَبِّيَ الْأَعْلَىٰ',
       arabicSubtitle: "Subhana Rabbiyal A'la (x3)",
@@ -139,14 +139,16 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     NamazStepModel(
       id: 'base_5',
       num: 5,
-      titleEn: 'Qaadah & Tashahhud',
-      titleUr: 'قاعدہ اور تشہد (التحیات)',
-      arabicText: 'التَّحِيَّاتُ لِلّٰهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ...',
-      arabicSubtitle: 'At-tahiyyatu lillahi was-salawatu wat-tayyibat...',
+      titleEn: 'Qaadah, Tashahhud & Durood',
+      titleUr: 'قاعدہ، تشہد اور درود شریف',
+      arabicText:
+          'التَّحِيَّاتُ لِلّٰهِ وَالصَّلَوَاتُ وَالطَّيِّبَاتُ ۝ اللّٰهُمَّ صَلِّ عَلَىٰ مُحَمَّدٍ وَعَلَىٰ آلِ مُحَمَّدٍ',
+      arabicSubtitle:
+          'At-tahiyyatu lillahi was-salawatu • Allahumma salli ala Muhammad',
       meaningEn:
-          'Meaning: Sit upright calmly. Recite At-tahiyyat, and raise your right index finger when testifying Shahadah.',
+          'Meaning: Sit upright calmly, recite Tashahhud and Durood Sharif with reverence.',
       meaningUr:
-          'بائیں پاؤں پر اطمینان سے بیٹھیں، التحیات پڑھیں اور کلمہ شہادت پر انگلی اٹھائیں۔',
+          'اطمینان سے بیٹھ کر التحیات اور درود شریف ادب کے ساتھ پڑھیں۔',
       rewardStars: 2,
       durationSec: 40,
       assetImagePath: 'assets/images/namaz_step_5.png',
@@ -155,7 +157,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     NamazStepModel(
       id: 'base_6',
       num: 6,
-      titleEn: 'Salam',
+      titleEn: 'Salam (Ending Prayer)',
       titleUr: 'سلام پھیرنا',
       arabicText: 'السَّلَامُ عَلَيْكُمْ وَرَحْمَةُ اللّٰهِ',
       arabicSubtitle: 'Assalamu Alaikum wa Rahmatullah',
@@ -187,9 +189,9 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     try {
       await flutterTts.awaitSpeakCompletion(true);
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setPitch(1.02);
-      await flutterTts.setVolume(1.0);
+      await flutterTts.setSpeechRate(0.35);
+      await flutterTts.setPitch(0.98);
+      await flutterTts.setVolume(0.8);
     } catch (e) {
       debugPrint('Namaz TTS init error: $e');
     }
@@ -409,7 +411,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
 
   List<String> _splitIntoPauses(String text) {
     final parts = text
-        .split(RegExp(r'[•\n،,.؟!۔؛…]+'))
+        .split(RegExp(r'[۝•\n،,.؟!۔؛…]+'))
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
@@ -434,9 +436,9 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
     final segments = _splitIntoPauses(text);
     try {
       await flutterTts.setLanguage("ar-SA");
-      await flutterTts.setSpeechRate(0.36);
-      await flutterTts.setPitch(1.02);
-      await flutterTts.setVolume(1.0);
+      await flutterTts.setSpeechRate(0.35);
+      await flutterTts.setPitch(0.98);
+      await flutterTts.setVolume(0.8);
 
       for (int i = 0; i < segments.length; i++) {
         if (_cancelSpeechRequested || !mounted || currentlyPlayingId != stepId) {
@@ -447,7 +449,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
           return;
         }
         if (i < segments.length - 1) {
-          await Future.delayed(const Duration(milliseconds: 650));
+          await Future.delayed(const Duration(milliseconds: 750));
         }
       }
     } catch (e) {
@@ -579,9 +581,8 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
+                      Expanded(
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
                             InkWell(
                               onTap: () async {
@@ -603,30 +604,34 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Flexible(
+                            Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   const Text(
                                     'Namaz Learning',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                         fontFamily: 'Rubik',
-                                        fontSize: 13,
+                                        fontSize: 15,
                                         fontWeight: FontWeight.w900,
                                         color: Color(0xFF1B1C19)),
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
                                     isUrdu
                                         ? 'نماز کی مشق'
                                         : 'Step-by-Step Guide',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontFamily: 'Nunito Sans',
-                                        fontSize: 9,
+                                        fontSize: 10,
                                         fontWeight: FontWeight.bold,
                                         color: Color(0xFF40484D)),
-                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ],
                               ),
@@ -634,6 +639,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 6),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -648,16 +654,25 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 9, vertical: 5),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFEAE8E2),
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(16),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Color(0xFFBDC8D0),
+                                      offset: Offset(0, 2))
+                                ],
                               ),
                               child: Text(
-                                isUrdu ? 'URDU' : 'ENG',
+                                isUrdu
+                                    ? '🌐 اردو ⇄ English'
+                                    : '🌐 English ⇄ اردو',
+                                maxLines: 1,
+                                softWrap: false,
                                 style: const TextStyle(
                                     fontFamily: 'Rubik',
-                                    fontSize: 9,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(0xFF1B1C19)),
+                                    color: Color(0xFF006689)),
                               ),
                             ),
                           ),
@@ -676,6 +691,8 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                             ),
                             child: Text(
                               '⭐ $totalStars',
+                              maxLines: 1,
+                              softWrap: false,
                               style: const TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 11,
@@ -695,58 +712,6 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Banner
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF0EEE8),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: const BoxDecoration(
-                                  color: Color(0xFFFFDDB6),
-                                  shape: BoxShape.circle),
-                              alignment: Alignment.center,
-                              child: const Icon(Icons.mosque,
-                                  color: Color(0xFF845400), size: 24),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    isUrdu
-                                        ? 'روزانہ نماز ایڈونچر'
-                                        : 'Daily Namaz Adventure',
-                                    style: const TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFF004D68)),
-                                  ),
-                                  Text(
-                                    isUrdu
-                                        ? 'ہر حالت مرحلہ وار سیکھیں!'
-                                        : 'Learn every posture step-by-step!',
-                                    style: const TextStyle(
-                                        fontFamily: 'Nunito Sans',
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF40484D)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
                       // Stage Selector Tabs
                       Container(
                         padding: const EdgeInsets.all(4),
@@ -777,7 +742,11 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '👶 Play Group (3-4)',
+                                    isUrdu
+                                        ? '👶 پلے گروپ (3-4)'
+                                        : '👶 Play Group (3-4)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                         fontFamily: 'Rubik',
                                         fontSize: 11,
@@ -811,7 +780,11 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '🎒 Kindergarten (4-5)',
+                                    isUrdu
+                                        ? '🎒 کنڈرگارٹن (4-5)'
+                                        : '🎒 Kindergarten (4-5)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                         fontFamily: 'Rubik',
                                         fontSize: 11,
@@ -871,54 +844,65 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 32,
-                                          height: 32,
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFF004D68),
-                                            shape: BoxShape.circle,
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: Text(
-                                            '${step.num}',
-                                            style: const TextStyle(
-                                                fontFamily: 'Rubik',
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              isUrdu
-                                                  ? step.titleUr
-                                                  : step.titleEn,
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 32,
+                                            height: 32,
+                                            decoration: const BoxDecoration(
+                                              color: Color(0xFF004D68),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              '${step.num}',
                                               style: const TextStyle(
                                                   fontFamily: 'Rubik',
-                                                  fontSize: 15,
+                                                  fontSize: 13,
                                                   fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF006689)),
+                                                  color: Colors.white),
                                             ),
-                                            Text(
-                                              isUrdu
-                                                  ? step.titleEn
-                                                  : step.titleUr,
-                                              style: const TextStyle(
-                                                  fontFamily: 'Nunito Sans',
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Color(0xFF40484D)),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  isUrdu
+                                                      ? step.titleUr
+                                                      : step.titleEn,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontFamily: 'Rubik',
+                                                      fontSize: 15,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: Color(0xFF006689)),
+                                                ),
+                                                Text(
+                                                  isUrdu
+                                                      ? step.titleEn
+                                                      : step.titleUr,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontFamily: 'Nunito Sans',
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: Color(0xFF40484D)),
+                                                ),
+                                              ],
                                             ),
-                                          ],
-                                        ),
-                                      ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
+                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 4),
@@ -939,7 +923,7 @@ class _NamazLearningScreenState extends State<NamazLearningScreen> {
                                 ),
                                 const SizedBox(height: 14),
 
-                                // 3D Cartoon Illustration Image on Top of Arabic Box
+                                // Illustration Image on Top of Arabic Box
                                 Center(
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(16),

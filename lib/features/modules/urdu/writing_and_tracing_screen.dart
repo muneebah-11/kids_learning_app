@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
 
 class TracingLetterModel {
   final String char;
@@ -18,21 +18,65 @@ class TracingLetterModel {
   });
 }
 
+String _resolveTracingGradeFromAge(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
+    return 'kg';
+  }
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
+    return 'pg';
+  }
+
+  final String ageStr = (childAge ?? '').toString().trim();
+  final int? parsedAge = int.tryParse(ageStr);
+  if (parsedAge != null) {
+    return parsedAge >= 4 ? 'kg' : 'pg';
+  }
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return 'kg';
+  }
+  return 'pg';
+}
+
+Future<int> _resolveTracingChildId(int? providedChildId) async {
+  final int targetId = await db_helper.DatabaseHelper.instance
+      .resolveTargetChildId(providedChildId);
+  await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+  return targetId;
+}
+
 class WritingAndTracingScreen extends StatefulWidget {
-  const WritingAndTracingScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const WritingAndTracingScreen({
+    Key? key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<WritingAndTracingScreen> createState() => _WritingAndTracingScreenState();
 }
 
 class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
-  String currentGrade = 'pg'; // 'pg' | 'kg'
+  late String currentGrade; // 'pg' | 'kg'
+  late String childAllowedGrade; // 'pg' | 'kg' based on child's age/class
   int currentLetterIndex = 0;
-  int totalStars = 0; // Starts with 0 for testing
+  int totalStars = 0;
 
   Color selectedColor = const Color(0xFF006689); // Default Teal
   List<DrawnLine> lines = [];
   DrawnLine? currentLine;
+  final GlobalKey _canvasKey = GlobalKey();
 
   bool showHint = false;
 
@@ -82,35 +126,129 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     TracingLetterModel(char: 'ے', name: 'Badi Yeh', urduWord: 'لڑکے', enWord: 'Larkay • Boys', emoji: '👦'),
   ];
 
-  List<TracingLetterModel> get currentList => currentGrade == 'pg' ? pgLetters : kgLetters;
+  List<TracingLetterModel> get currentList =>
+      currentGrade == 'pg' ? pgLetters : kgLetters;
   TracingLetterModel get currentLetter => currentList[currentLetterIndex];
+
+  bool get _canEarnStarsInCurrentGrade => currentGrade == childAllowedGrade;
 
   @override
   void initState() {
     super.initState();
+    childAllowedGrade =
+        _resolveTracingGradeFromAge(widget.childAge, widget.childClass);
+    currentGrade = childAllowedGrade;
     _loadUserProgressFromDatabase();
   }
 
   Future<void> _loadUserProgressFromDatabase() async {
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolveTracingChildId(widget.childId);
+      final report =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return;
       setState(() {
-        totalStars = 0;
+        totalStars = report.totalStars;
       });
     } catch (e) {
       debugPrint("Database load error: $e");
     }
   }
 
-  Future<void> _updateDatabaseStars(int addedStars) async {
+  Future<bool> _updateDatabaseStars(int addedStars) async {
+    if (!_canEarnStarsInCurrentGrade) {
+      return false;
+    }
+
     try {
-      final db = await DatabaseHelper.instance.database;
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolveTracingChildId(widget.childId);
+      final String suffix = currentGrade == 'kg' ? 'kg' : 'pg';
+      final String moduleKey =
+          'urdu_tracing_${suffix}_${currentLetter.char}';
+
+      await db_helper.DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: moduleKey,
+        subjectKey: 'urdu_haroof',
+        starsEarned: addedStars,
+        completedLessons: 1,
+        totalLessons: 1,
+        minutesSpent: 1,
+      );
+
+      final updatedReport =
+          await db_helper.DatabaseHelper.instance.getReportForChild(childId);
+      if (!mounted) return false;
       setState(() {
-        totalStars += addedStars;
+        totalStars = updatedReport.totalStars;
       });
+      return true;
     } catch (e) {
       debugPrint("Database update error: $e");
+      return false;
     }
+  }
+
+  bool _isTracingValidForCurrentLetter() {
+    final allLines = <DrawnLine>[
+      ...lines,
+      if (currentLine != null) currentLine!,
+    ];
+
+    if (allLines.isEmpty) return false;
+
+    final allPoints = <Offset>[];
+    double totalLength = 0.0;
+
+    for (final line in allLines) {
+      if (line.path.isEmpty) continue;
+      allPoints.addAll(line.path);
+      for (int i = 1; i < line.path.length; i++) {
+        totalLength += (line.path[i] - line.path[i - 1]).distance;
+      }
+    }
+
+    if (allPoints.length < 4 || totalLength < 25.0) {
+      return false;
+    }
+
+    double minX = allPoints.first.dx;
+    double maxX = allPoints.first.dx;
+    double minY = allPoints.first.dy;
+    double maxY = allPoints.first.dy;
+
+    for (final p in allPoints) {
+      if (p.dx < minX) minX = p.dx;
+      if (p.dx > maxX) maxX = p.dx;
+      if (p.dy < minY) minY = p.dy;
+      if (p.dy > maxY) maxY = p.dy;
+    }
+
+    final double dx = maxX - minX;
+    final double dy = maxY - minY;
+    final String ch = currentLetter.char;
+
+    if (ch == 'ا') {
+      return dy >= 35.0 && dy >= dx * 0.8;
+    }
+
+    if (ch == 'آ') {
+      return totalLength >= 45.0 && (dy >= 25.0 || dx >= 20.0);
+    }
+
+    if (ch == 'ء') {
+      return totalLength >= 20.0 && (dx >= 10.0 || dy >= 10.0);
+    }
+
+    final bool isSingleTinyVerticalStick =
+        allLines.length == 1 && dx < 18.0 && dy > dx * 3.0;
+    if (isSingleTinyVerticalStick) {
+      return false;
+    }
+
+    return totalLength >= 35.0 && (dx >= 20.0 || dy >= 20.0);
   }
 
   void _clearSlate() {
@@ -149,7 +287,14 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('🔊 آواز: حرف "$letterChar" — $wordName', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 14)),
+        content: Text(
+          '🔊 آواز: حرف "$letterChar" — $wordName',
+          style: const TextStyle(
+            fontFamily: 'Rubik',
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
         backgroundColor: const Color(0xFF006689),
         duration: const Duration(milliseconds: 1600),
         behavior: SnackBarBehavior.floating,
@@ -162,18 +307,34 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(msg, style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+        content: Text(
+          msg,
+          style: const TextStyle(
+            fontFamily: 'Rubik',
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         backgroundColor: const Color(0xFFFFAA1D),
-        duration: const Duration(milliseconds: 1400),
+        duration: const Duration(milliseconds: 1500),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
     );
   }
 
-  void _finishAndReward() {
-    _updateDatabaseStars(10);
+  Future<void> _finishAndReward() async {
+    if (!_isTracingValidForCurrentLetter()) {
+      _showToast('پہلے حرف "${currentLetter.char}" کو رائٹنگ پیڈ پر لکھیں');
+      return;
+    }
 
+    final bool earned = await _updateDatabaseStars(10);
+    if (!earned) {
+      _showToast('اس سیکشن کے سٹارز آپ کی پروفائل میں شامل نہیں ہوں گے؛ اپنے سیکشن میں کام کریں');
+      return;
+    }
+
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -189,8 +350,15 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
               child: Text('⭐', style: TextStyle(fontSize: 40)),
             ),
             const SizedBox(height: 12),
-            const Text('بہت خوب!', style: TextStyle(fontFamily: 'Amiri', fontSize: 28, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
-            const Text('Shabash! Great Tracing!', style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF40484D))),
+            const Text(
+              'بہت خوب!',
+              style: TextStyle(
+                fontFamily: 'Amiri',
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF004D68),
+              ),
+            ),
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -198,7 +366,15 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                 color: const Color(0xFF73FDA3),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Text('+10 Stars Earned!', style: TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF00210D))),
+              child: const Text(
+                '+10 Stars Earned!',
+                style: TextStyle(
+                  fontFamily: 'Rubik',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF00210D),
+                ),
+              ),
             ),
           ],
         ),
@@ -206,9 +382,18 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     );
 
     Timer(const Duration(milliseconds: 1500), () {
-      Navigator.of(context, rootNavigator: true).pop();
-      _navigateLetter(1);
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        _navigateLetter(1);
+      }
     });
+  }
+
+  Offset _toLocalCanvasPosition(Offset globalPosition) {
+    final RenderBox? box =
+        _canvasKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return globalPosition;
+    return box.globalToLocal(globalPosition);
   }
 
   @override
@@ -256,7 +441,11 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                   borderRadius: BorderRadius.circular(22),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF004D68), size: 24),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Color(0xFF004D68),
+                                  size: 24,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -264,23 +453,54 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: const [
-                                Text('Tracing & Write', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Colors.black)),
-                                Text('لکھائی اور ٹریسنگ', style: TextStyle(fontFamily: 'Amiri', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                                Text(
+                                  'Tracing & Write',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                                Text(
+                                  'لکھائی اور ٹریسنگ',
+                                  style: TextStyle(
+                                    fontFamily: 'Amiri',
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.black,
+                                  ),
+                                ),
                               ],
                             ),
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFFDDB6),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.stars, size: 18, color: Color(0xFF845400)),
+                              const Icon(
+                                Icons.stars,
+                                size: 18,
+                                color: Color(0xFF845400),
+                              ),
                               const SizedBox(width: 4),
-                              Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF2A1800))),
+                              Text(
+                                '$totalStars',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF2A1800),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -294,40 +514,6 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
               padding: const EdgeInsets.all(16.0),
               child: Column(
                 children: [
-                  // Mascot Guidance Card (Sound button removed)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x0F006689), blurRadius: 12, offset: Offset(0, 4))],
-                    ),
-                    child: Row(
-                      children: [
-                        const CircleAvatar(
-                          radius: 24,
-                          backgroundColor: Color(0xFFFFDDB6),
-                          child: Text('🐣', style: TextStyle(fontSize: 26)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: const [
-                              Text('Pip the Chick • رہنما دوست', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
-                              SizedBox(height: 2),
-                              Text(
-                                'Follow the dots and draw carefully!\nنقطوں کے ساتھ ساتھ احتیاط سے لکھیں!',
-                                style: TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF40484D)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
                   // Grade Level Selector Tabs (PG vs KG)
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -343,17 +529,21 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                             child: Container(
                               height: 48,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'pg' ? const Color(0xFF006689) : Colors.transparent,
+                                color: currentGrade == 'pg'
+                                    ? const Color(0xFF006689)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '👶 Play Group (ا ➔ س)',
+                                '👶 پلے گروپ (3-4)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'pg' ? Colors.white : const Color(0xFF40484D),
+                                  color: currentGrade == 'pg'
+                                      ? Colors.white
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -365,17 +555,21 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                             child: Container(
                               height: 48,
                               decoration: BoxDecoration(
-                                color: currentGrade == 'kg' ? const Color(0xFFFFAA1D) : Colors.transparent,
+                                color: currentGrade == 'kg'
+                                    ? const Color(0xFFFFAA1D)
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(24),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '🎒 KG Prep (ش ➔ ے)',
+                                '🎒 کے جی (4-5)',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: currentGrade == 'kg' ? const Color(0xFF6A4300) : const Color(0xFF40484D),
+                                  color: currentGrade == 'kg'
+                                      ? const Color(0xFF6A4300)
+                                      : const Color(0xFF40484D),
                                 ),
                               ),
                             ),
@@ -393,7 +587,8 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                       scrollDirection: Axis.horizontal,
                       reverse: true,
                       itemCount: currentList.length,
-                      separatorBuilder: (context, index) => const SizedBox(width: 8),
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(width: 8),
                       itemBuilder: (context, index) {
                         bool isSelected = index == currentLetterIndex;
                         final item = currentList[index];
@@ -407,7 +602,9 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                           child: Container(
                             width: 50,
                             decoration: BoxDecoration(
-                              color: isSelected ? const Color(0xFFFFAA1D) : const Color(0xFFF0EEE8),
+                              color: isSelected
+                                  ? const Color(0xFFFFAA1D)
+                                  : const Color(0xFFF0EEE8),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             alignment: Alignment.center,
@@ -417,7 +614,9 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                 fontFamily: 'Amiri',
                                 fontSize: 22,
                                 fontWeight: FontWeight.bold,
-                                color: isSelected ? const Color(0xFF6A4300) : const Color(0xFF004D68),
+                                color: isSelected
+                                    ? const Color(0xFF6A4300)
+                                    : const Color(0xFF004D68),
                               ),
                             ),
                           ),
@@ -433,7 +632,13 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0x10006689), blurRadius: 16, offset: Offset(0, 6))],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x10006689),
+                          blurRadius: 16,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -451,7 +656,15 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(activeLetter.char, style: const TextStyle(fontFamily: 'Amiri', fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF6A4300))),
+                                  child: Text(
+                                    activeLetter.char,
+                                    style: const TextStyle(
+                                      fontFamily: 'Amiri',
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF6A4300),
+                                    ),
+                                  ),
                                 ),
                                 const SizedBox(width: 10),
                                 Column(
@@ -459,20 +672,47 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                   children: [
                                     Row(
                                       children: [
-                                        Text(activeLetter.urduWord, style: const TextStyle(fontFamily: 'Amiri', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF004D68))),
+                                        Text(
+                                          activeLetter.urduWord,
+                                          style: const TextStyle(
+                                            fontFamily: 'Amiri',
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF004D68),
+                                          ),
+                                        ),
                                         const SizedBox(width: 4),
-                                        Text(activeLetter.emoji, style: const TextStyle(fontSize: 18)),
+                                        Text(
+                                          activeLetter.emoji,
+                                          style: const TextStyle(fontSize: 18),
+                                        ),
                                       ],
                                     ),
-                                    Text(activeLetter.enWord, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF40484D))),
+                                    Text(
+                                      activeLetter.enWord,
+                                      style: const TextStyle(
+                                        fontFamily: 'Nunito Sans',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF40484D),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ],
                             ),
                             IconButton(
-                              onPressed: () => _playSound(activeLetter.char, activeLetter.urduWord),
-                              icon: const Icon(Icons.graphic_eq, color: Color(0xFF004D68)),
-                              style: IconButton.styleFrom(backgroundColor: const Color(0xFFC2E8FF)),
+                              onPressed: () => _playSound(
+                                activeLetter.char,
+                                activeLetter.urduWord,
+                              ),
+                              icon: const Icon(
+                                Icons.graphic_eq,
+                                color: Color(0xFF004D68),
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: const Color(0xFFC2E8FF),
+                              ),
                             ),
                           ],
                         ),
@@ -482,12 +722,15 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                         LayoutBuilder(
                           builder: (context, constraints) {
                             return Container(
+                              key: _canvasKey,
                               width: double.infinity,
                               height: 300,
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFBF9F3),
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFEAE8E2)),
+                                border: Border.all(
+                                  color: const Color(0xFFEAE8E2),
+                                ),
                               ),
                               child: Stack(
                                 children: [
@@ -499,7 +742,10 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                           fontFamily: 'Amiri',
                                           fontSize: 180,
                                           fontWeight: FontWeight.bold,
-                                          color: showHint ? const Color(0xFFFFAA1D).withOpacity(0.4) : const Color(0xFFE4E2DD),
+                                          color: showHint
+                                              ? const Color(0xFFFFAA1D)
+                                                  .withOpacity(0.4)
+                                              : const Color(0xFFE4E2DD),
                                         ),
                                       ),
                                     ),
@@ -509,25 +755,58 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                       right: 0,
                                       child: Center(
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFFFFAA1D),
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
                                           ),
-                                          child: const Text('🖊️ Dotted Finger Tracing Guide', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF6A4300))),
+                                          child: const Text(
+                                            '🖊️ Dotted Finger Tracing Guide',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF6A4300),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ],
                                   if (currentGrade == 'kg') ...[
                                     Column(
-                                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceEvenly,
                                       children: [
-                                        _buildRuledLine('Top Line (اوپر)', const Color(0xFFBA1A1A).withOpacity(0.4)),
-                                        _buildRuledLine('Mid Line 1', const Color(0xFF006689).withOpacity(0.3)),
-                                        _buildRuledLine('Baseline (بنیادی لائن)', const Color(0xFF006D39), height: 2),
-                                        _buildRuledLine('Mid Line 2', const Color(0xFF006689).withOpacity(0.3)),
-                                        _buildRuledLine('Base Loop (نیچے)', const Color(0xFFBA1A1A).withOpacity(0.4)),
+                                        _buildRuledLine(
+                                          'Top Line (اوپر)',
+                                          const Color(0xFFBA1A1A)
+                                              .withOpacity(0.4),
+                                        ),
+                                        _buildRuledLine(
+                                          'Mid Line 1',
+                                          const Color(0xFF006689)
+                                              .withOpacity(0.3),
+                                        ),
+                                        _buildRuledLine(
+                                          'Baseline (بنیادی لائن)',
+                                          const Color(0xFF006D39),
+                                          height: 2,
+                                        ),
+                                        _buildRuledLine(
+                                          'Mid Line 2',
+                                          const Color(0xFF006689)
+                                              .withOpacity(0.3),
+                                        ),
+                                        _buildRuledLine(
+                                          'Base Loop (نیچے)',
+                                          const Color(0xFFBA1A1A)
+                                              .withOpacity(0.4),
+                                        ),
                                       ],
                                     ),
                                     Center(
@@ -537,7 +816,11 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                           fontFamily: 'Amiri',
                                           fontSize: 140,
                                           fontWeight: FontWeight.bold,
-                                          color: showHint ? const Color(0xFFFFAA1D).withOpacity(0.3) : const Color(0xFFE4E2DD).withOpacity(0.4),
+                                          color: showHint
+                                              ? const Color(0xFFFFAA1D)
+                                                  .withOpacity(0.3)
+                                              : const Color(0xFFE4E2DD)
+                                                  .withOpacity(0.4),
                                         ),
                                       ),
                                     ),
@@ -545,19 +828,29 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                   Listener(
                                     behavior: HitTestBehavior.opaque,
                                     onPointerDown: (details) {
-                                      final RenderBox box = context.findRenderObject() as RenderBox;
-                                      final localPos = box.globalToLocal(details.position);
+                                      final localPos =
+                                          _toLocalCanvasPosition(details.position);
                                       setState(() {
-                                        currentLine = DrawnLine([localPos], selectedColor, 12.0);
+                                        currentLine = DrawnLine(
+                                          [localPos],
+                                          selectedColor,
+                                          12.0,
+                                        );
                                       });
                                     },
                                     onPointerMove: (details) {
-                                      final RenderBox box = context.findRenderObject() as RenderBox;
-                                      final localPos = box.globalToLocal(details.position);
+                                      final localPos =
+                                          _toLocalCanvasPosition(details.position);
                                       setState(() {
                                         if (currentLine != null) {
-                                          List<Offset> path = List.from(currentLine!.path)..add(localPos);
-                                          currentLine = DrawnLine(path, selectedColor, 12.0);
+                                          List<Offset> path =
+                                              List.from(currentLine!.path)
+                                                ..add(localPos);
+                                          currentLine = DrawnLine(
+                                            path,
+                                            selectedColor,
+                                            12.0,
+                                          );
                                         }
                                       });
                                     },
@@ -569,11 +862,18 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                         }
                                       });
                                     },
-                                    child: Container(
-                                      color: Colors.transparent,
+                                    child: SizedBox(
+                                      width: constraints.maxWidth,
+                                      height: constraints.maxHeight,
                                       child: CustomPaint(
-                                        size: Size(constraints.maxWidth, constraints.maxHeight),
-                                        painter: SlatePainter(lines: lines, currentLine: currentLine),
+                                        size: Size(
+                                          constraints.maxWidth,
+                                          constraints.maxHeight,
+                                        ),
+                                        painter: SlatePainter(
+                                          lines: lines,
+                                          currentLine: currentLine,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -589,10 +889,25 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              currentGrade == 'pg' ? 'Dotted Tracing Guide (نقطہ دار رہنمائی)' : '5 Ruled Urdu Notebook (پانچ لائنوں والی کاپی)',
-                              style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF70787E)),
+                              currentGrade == 'pg'
+                                  ? 'Dotted Tracing Guide (نقطہ دار رہنمائی)'
+                                  : '5 Ruled Urdu Notebook (پانچ لائنوں والی کاپی)',
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF70787E),
+                              ),
                             ),
-                            const Text('Mouse & Touch Enabled ✨', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                            const Text(
+                              'Mouse & Touch Enabled ✨',
+                              style: TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF006689),
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -606,7 +921,13 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [BoxShadow(color: Color(0x0F006689), blurRadius: 10, offset: Offset(0, 4))],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x0F006689),
+                          blurRadius: 10,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -627,14 +948,24 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                   showHint = !showHint;
                                 });
                               },
-                              icon: const Icon(Icons.lightbulb, color: Color(0xFF845400)),
-                              style: IconButton.styleFrom(backgroundColor: const Color(0xFFFFDDB6)),
+                              icon: const Icon(
+                                Icons.lightbulb,
+                                color: Color(0xFF845400),
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: const Color(0xFFFFDDB6),
+                              ),
                             ),
                             const SizedBox(width: 6),
                             IconButton(
                               onPressed: _clearSlate,
-                              icon: const Icon(Icons.delete_sweep, color: Color(0xFF40484D)),
-                              style: IconButton.styleFrom(backgroundColor: const Color(0xFFEAE8E2)),
+                              icon: const Icon(
+                                Icons.delete_sweep,
+                                color: Color(0xFF40484D),
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: const Color(0xFFEAE8E2),
+                              ),
                             ),
                             const SizedBox(width: 6),
                             ElevatedButton.icon(
@@ -643,10 +974,19 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                                 backgroundColor: const Color(0xFF73FDA3),
                                 foregroundColor: const Color(0xFF00210D),
                                 elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
                               ),
                               icon: const Icon(Icons.task_alt, size: 18),
-                              label: const Text('مکمل', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
+                              label: const Text(
+                                'مکمل',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -667,10 +1007,19 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                               backgroundColor: const Color(0xFFEAE8E2),
                               foregroundColor: const Color(0xFF004D68),
                               elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
                             ),
                             icon: const Icon(Icons.arrow_back, size: 18),
-                            label: const Text('اگلا (Next)', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
+                            label: const Text(
+                              'اگلا (Next)',
+                              style: TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -685,12 +1034,21 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                               backgroundColor: const Color(0xFFFFAA1D),
                               foregroundColor: const Color(0xFF6A4300),
                               elevation: 0,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: const [
-                                Text('پچھلا (Prev)', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold)),
+                                Text(
+                                  'پچھلا (Prev)',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                                 SizedBox(width: 6),
                                 Icon(Icons.arrow_forward, size: 18),
                               ],
@@ -700,7 +1058,6 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                       ),
                     ],
                   ),
-                  // Safe footer note has been completely removed as requested.
                 ],
               ),
             ),
@@ -715,7 +1072,15 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       child: Row(
         children: [
-          Text(label, style: TextStyle(fontFamily: 'Rubik', fontSize: 8, fontWeight: FontWeight.bold, color: color)),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'Rubik',
+              fontSize: 8,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
           const SizedBox(width: 8),
           Expanded(child: Container(height: height, color: color)),
         ],
@@ -738,8 +1103,12 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: isSelected ? Border.all(color: Colors.white, width: 3) : null,
-          boxShadow: isSelected ? [BoxShadow(color: color.withOpacity(0.5), blurRadius: 6)] : null,
+          border: isSelected
+              ? Border.all(color: Colors.white, width: 3)
+              : null,
+          boxShadow: isSelected
+              ? [BoxShadow(color: color.withOpacity(0.5), blurRadius: 6)]
+              : null,
         ),
       ),
     );
@@ -781,7 +1150,11 @@ class SlatePainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     if (line.path.length == 1) {
-      canvas.drawCircle(line.path.first, line.strokeWidth / 2, paint..style = PaintingStyle.fill);
+      canvas.drawCircle(
+        line.path.first,
+        line.strokeWidth / 2,
+        paint..style = PaintingStyle.fill,
+      );
     } else {
       Path path = Path();
       path.moveTo(line.path.first.dx, line.path.first.dy);

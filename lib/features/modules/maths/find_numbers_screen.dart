@@ -26,10 +26,14 @@ class FindNumbersQuizApp extends StatelessWidget {
 
 String _resolveCountingModeFromAge(dynamic childAge, dynamic childClass) {
   final String classStr = (childClass ?? '').toString().toLowerCase();
-  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5')) {
     return 'KG';
   }
-  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4')) {
     return 'PG';
   }
 
@@ -99,11 +103,13 @@ class FindNumbersQuizScreen extends StatefulWidget {
 class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     with TickerProviderStateMixin {
   late String currentMode;
+  late String childProfileMode;
   bool isUrdu = false;
   int currentQuestionIndex = 0;
   int round = 1;
   int maxRounds = 5;
   int starCount = 0;
+  int progressPercent = 0;
   bool isProcessing = false;
   bool hintUsed = false;
   int? disabledOptionIndex;
@@ -122,26 +128,102 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
   List<Widget> sparkleParticles = [];
 
   final List<QuestionPG> pgQuestions = [
-    QuestionPG(target: 3, targetUrdu: '۳', options: [3, 7, 2, 9], optionsUrdu: ['۳', '۷', '۲', '۹']),
-    QuestionPG(target: 5, targetUrdu: '۵', options: [4, 5, 8, 1], optionsUrdu: ['۴', '۵', '۸', '۱']),
-    QuestionPG(target: 8, targetUrdu: '۸', options: [6, 8, 10, 3], optionsUrdu: ['۶', '۸', '۱۰', '۳']),
-    QuestionPG(target: 2, targetUrdu: '۲', options: [2, 6, 9, 4], optionsUrdu: ['۲', '۶', '۹', '۴']),
-    QuestionPG(target: 6, targetUrdu: '۶', options: [9, 1, 6, 7], optionsUrdu: ['۹', '۱', '۶', '۷']),
+    QuestionPG(
+      target: 3,
+      targetUrdu: '۳',
+      options: [3, 7, 2, 9],
+      optionsUrdu: ['۳', '۷', '۲', '۹'],
+    ),
+    QuestionPG(
+      target: 5,
+      targetUrdu: '۵',
+      options: [4, 5, 8, 1],
+      optionsUrdu: ['۴', '۵', '۸', '۱'],
+    ),
+    QuestionPG(
+      target: 8,
+      targetUrdu: '۸',
+      options: [6, 8, 10, 3],
+      optionsUrdu: ['۶', '۸', '۱۰', '۳'],
+    ),
+    QuestionPG(
+      target: 2,
+      targetUrdu: '۲',
+      options: [2, 6, 9, 4],
+      optionsUrdu: ['۲', '۶', '۹', '۴'],
+    ),
+    QuestionPG(
+      target: 6,
+      targetUrdu: '۶',
+      options: [9, 1, 6, 7],
+      optionsUrdu: ['۹', '۱', '۶', '۷'],
+    ),
   ];
 
   final List<QuestionKG> kgQuestions = [
-    QuestionKG(sequence: ['5', '6', '?', '8'], missingIndex: 2, answer: 7, answerUrdu: '۷', options: [7, 9, 10, 4], optionsUrdu: ['۷', '۹', '۱۰', '۴']),
-    QuestionKG(sequence: ['14', '15', '?', '17'], missingIndex: 2, answer: 16, answerUrdu: '۱۶', options: [13, 16, 18, 12], optionsUrdu: ['۱۳', '۱۶', '۱۸', '۱۲']),
-    QuestionKG(sequence: ['9', '?', '11', '12'], missingIndex: 1, answer: 10, answerUrdu: '۱۰', options: [8, 10, 14, 7], optionsUrdu: ['۸', '۱۰', '۱۴', '۷']),
-    QuestionKG(sequence: ['?', '2', '3', '4'], missingIndex: 0, answer: 1, answerUrdu: '۱', options: [5, 0, 1, 6], optionsUrdu: ['۵', '۰', '۱', '۶']),
-    QuestionKG(sequence: ['17', '18', '19', '?'], missingIndex: 3, answer: 20, answerUrdu: '۲۰', options: [16, 21, 20, 15], optionsUrdu: ['۱۶', '۲۱', '۲۰', '۱۵']),
+    QuestionKG(
+      sequence: ['5', '6', '?', '8'],
+      missingIndex: 2,
+      answer: 7,
+      answerUrdu: '۷',
+      options: [7, 9, 10, 4],
+      optionsUrdu: ['۷', '۹', '۱۰', '۴'],
+    ),
+    QuestionKG(
+      sequence: ['14', '15', '?', '17'],
+      missingIndex: 2,
+      answer: 16,
+      answerUrdu: '۱۶',
+      options: [13, 16, 18, 12],
+      optionsUrdu: ['۱۳', '۱۶', '۱۸', '۱۲'],
+    ),
+    QuestionKG(
+      sequence: ['9', '?', '11', '12'],
+      missingIndex: 1,
+      answer: 10,
+      answerUrdu: '۱۰',
+      options: [8, 10, 14, 7],
+      optionsUrdu: ['۸', '۱۰', '۱۴', '۷'],
+    ),
+    QuestionKG(
+      sequence: ['?', '2', '3', '4'],
+      missingIndex: 0,
+      answer: 1,
+      answerUrdu: '۱',
+      options: [5, 0, 1, 6],
+      optionsUrdu: ['۵', '۰', '۱', '۶'],
+    ),
+    QuestionKG(
+      sequence: ['17', '18', '19', '?'],
+      missingIndex: 3,
+      answer: 20,
+      answerUrdu: '۲۰',
+      options: [16, 21, 20, 15],
+      optionsUrdu: ['۱۶', '۲۱', '۲۰', '۱۵'],
+    ),
   ];
 
   final List cardBadgeAccents = [
-    {'bg': const Color(0xFFC2E8FF), 'text': const Color(0xFF001E2C), 'badge': '1'},
-    {'bg': const Color(0xFFFFDDB6), 'text': const Color(0xFF2A1800), 'badge': '2'},
-    {'bg': const Color(0xFF73FDA3), 'text': const Color(0xFF00210D), 'badge': '3'},
-    {'bg': const Color(0xFFE4E2DD), 'text': const Color(0xFF006689), 'badge': '4'},
+    {
+      'bg': const Color(0xFFC2E8FF),
+      'text': const Color(0xFF001E2C),
+      'badge': '1'
+    },
+    {
+      'bg': const Color(0xFFFFDDB6),
+      'text': const Color(0xFF2A1800),
+      'badge': '2'
+    },
+    {
+      'bg': const Color(0xFF73FDA3),
+      'text': const Color(0xFF00210D),
+      'badge': '3'
+    },
+    {
+      'bg': const Color(0xFFE4E2DD),
+      'text': const Color(0xFF006689),
+      'badge': '4'
+    },
   ];
 
   final List<Color> sequenceBoxColors = [
@@ -151,10 +233,14 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     const Color(0xFFF3E5F5),
   ];
 
+  bool get _isMatchingSection => currentMode == childProfileMode;
+
   @override
   void initState() {
     super.initState();
-    currentMode = _resolveCountingModeFromAge(widget.childAge, widget.childClass);
+    childProfileMode =
+        _resolveCountingModeFromAge(widget.childAge, widget.childClass);
+    currentMode = childProfileMode;
     _loadInitialStars();
     _initTts();
 
@@ -188,6 +274,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       if (!mounted) return;
       setState(() {
         starCount = report.totalStars;
+        progressPercent = ((round / maxRounds) * 100).round().clamp(0, 100);
       });
     } catch (e) {
       debugPrint("Counting stars load error: $e");
@@ -260,49 +347,64 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           ? 'سنیں: نمبر ${q.targetUrdu}'
           : 'Listen and tap number ${q.target}!';
       _speak(msg);
-      _showToast('🔊 $msg', bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
+      _showToast('🔊 $msg',
+          bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
     } else {
       String msg = isUrdu ? 'معمہ حل کریں!' : 'Which number comes next?';
       _speak(msg);
-      _showToast('🔊 $msg', bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
+      _showToast('🔊 $msg',
+          bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
     }
   }
 
-  Future<void> _handleAnswerSelection(bool isCorrect, int optionIdx, dynamic displayValue) async {
+  Future<void> _handleAnswerSelection(
+      bool isCorrect, int optionIdx, dynamic displayValue) async {
     if (isProcessing) return;
 
     if (isCorrect) {
+      final bool awardStars = _isMatchingSection;
+      final int updatedPercent =
+          ((round / maxRounds) * 100).round().clamp(0, 100);
+
       setState(() {
         isProcessing = true;
-        starCount += 1;
+        if (awardStars) {
+          starCount += 1;
+        }
+        progressPercent = updatedPercent;
         if (currentMode == 'KG') {
           filledSequenceAnswer = optionIdx;
         }
       });
 
-      try {
-        await DatabaseHelper.instance.database;
-        final int childId = await _resolveCountingChildId(widget.childId);
-        final String ageSuffix = currentMode == 'KG' ? 'kg' : 'pg';
-        await DatabaseHelper.instance.saveChildProgress(
-          childId: childId,
-          moduleName: 'counting_quiz_${ageSuffix}_r$round',
-          subjectKey: 'counting',
-          starsEarned: 1,
-          completedLessons: 1,
-          totalLessons: maxRounds,
-          minutesSpent: 1,
-        );
-      } catch (e) {
-        debugPrint("Counting progress save error: $e");
+      if (awardStars) {
+        try {
+          await DatabaseHelper.instance.database;
+          final int childId = await _resolveCountingChildId(widget.childId);
+          final String ageSuffix = currentMode == 'KG' ? 'kg' : 'pg';
+          await DatabaseHelper.instance.saveChildProgress(
+            childId: childId,
+            moduleName: 'counting_quiz_${ageSuffix}_r$round',
+            subjectKey: 'counting',
+            starsEarned: 1,
+            completedLessons: round,
+            totalLessons: maxRounds,
+            minutesSpent: 1,
+          );
+        } catch (e) {
+          debugPrint("Counting progress save error: $e");
+        }
       }
 
       if (!mounted) return;
       _triggerSparkleBurst();
 
-      String praise = isUrdu ? 'شاباش! بہت خوب!' : 'Awesome job! +1 Star!';
+      String praise = awardStars
+          ? (isUrdu ? 'شاباش! بہت خوب!' : 'Awesome job! +1 Star!')
+          : (isUrdu ? 'بہت خوب!' : 'Nice work!');
       _speak(praise);
-      _showToast('⭐ $praise', bg: const Color(0xFF006D39), text: Colors.white);
+      _showToast('⭐ $praise',
+          bg: const Color(0xFF006D39), text: Colors.white);
 
       Future.delayed(const Duration(milliseconds: 1300), () {
         if (mounted) {
@@ -315,9 +417,11 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       });
     } else {
       _cardShakeController.forward(from: 0.0);
-      String retryMsg = isUrdu ? 'دوبارہ کوشش کریں!' : 'Try again, little explorer!';
+      String retryMsg =
+          isUrdu ? 'دوبارہ کوشش کریں!' : 'Try again, little explorer!';
       _speak(retryMsg);
-      _showToast('💛 $retryMsg', bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
+      _showToast('💛 $retryMsg',
+          bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
     }
   }
 
@@ -325,6 +429,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     setState(() {
       currentQuestionIndex++;
       round = (round % maxRounds) + 1;
+      progressPercent = ((round / maxRounds) * 100).round().clamp(0, 100);
       disabledOptionIndex = null;
       hintUsed = false;
     });
@@ -359,16 +464,19 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       }
     }
 
-    String hintMsg = isUrdu ? 'ایک غلط آپشن ہٹا دیا گیا!' : 'Look closely, one choice removed!';
+    String hintMsg =
+        isUrdu ? 'ایک غلط آپشن ہٹا دیا گیا!' : 'Look closely, one choice removed!';
     _speak(hintMsg);
-    _showToast('💡 $hintMsg', bg: const Color(0xFFFFAA1D), text: const Color(0xFF6A4300));
+    _showToast('💡 $hintMsg',
+        bg: const Color(0xFFFFAA1D), text: const Color(0xFF6A4300));
   }
 
   void _skipQuestion() {
     if (isProcessing) return;
     String msg = isUrdu ? 'اگلا سوال پیش ہے!' : 'Moving to next round!';
     _speak(msg);
-    _showToast('⏭ $msg', bg: const Color(0xFFE4E2DD), text: const Color(0xFF1B1C19));
+    _showToast('⏭ $msg',
+        bg: const Color(0xFFE4E2DD), text: const Color(0xFF1B1C19));
     _nextQuestion();
   }
 
@@ -393,7 +501,6 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         InkWell(
                           onTap: () => Navigator.maybePop(context),
@@ -403,78 +510,83 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                             decoration: BoxDecoration(
                               color: Colors.white,
                               shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFFEAE8E2)),
-                              boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 3))],
+                              border:
+                                  Border.all(color: const Color(0xFFEAE8E2)),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0xFFDBDAD4),
+                                    offset: Offset(0, 3))
+                              ],
                             ),
                             alignment: Alignment.center,
-                            child: const Icon(Icons.arrow_back, color: Color(0xFF006689), size: 24),
+                            child: const Icon(Icons.arrow_back,
+                                color: Color(0xFF006689), size: 24),
                           ),
                         ),
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              isUrdu ? 'نمبر تلاش کوئز' : 'Find Numbers Quiz',
-                              style: const TextStyle(
-                                fontFamily: 'Rubik',
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF1B1C19),
-                              ),
-                            ),
-                            Text(
-                              isUrdu ? 'پہچانیں، ملائیں اور کھیلیں!' : 'Identify, Match & Play!',
-                              style: const TextStyle(
-                                fontFamily: 'Rubik',
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF3E484F),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFDDB6).withOpacity(0.9),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFFFB958).withOpacity(0.4)),
-                                boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 2))],
-                              ),
-                              child: Row(
-                                children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 16)),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '$starCount',
-                                    style: const TextStyle(
-                                      fontFamily: 'Rubik',
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w900,
-                                      color: Color(0xFF2A1800),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            InkWell(
-                              onTap: () => _speak('Leo, Explorer Level 4'),
-                              child: Container(
-                                width: 40,
-                                height: 40,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF006689),
-                                  shape: BoxShape.circle,
-                                  boxShadow: [BoxShadow(color: Color(0xFF004D68), offset: Offset(0, 2))],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isUrdu ? 'نمبر تلاش کوئز' : 'Find Numbers Quiz',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF1B1C19),
                                 ),
-                                alignment: Alignment.center,
-                                child: const Icon(Icons.person, color: Colors.white, size: 20),
                               ),
-                            ),
-                          ],
+                              Text(
+                                isUrdu
+                                    ? 'پہچانیں، ملائیں اور کھیلیں!'
+                                    : 'Identify, Match & Play!',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF3E484F),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFDDB6).withOpacity(0.9),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color: const Color(0xFFFFB958)
+                                    .withOpacity(0.4)),
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Color(0xFFFFB958),
+                                  offset: Offset(0, 2))
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              const Text('⭐', style: TextStyle(fontSize: 16)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '$starCount',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF2A1800),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -494,20 +606,34 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: const Color(0xFFF0EEE8)),
-                                boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))],
+                                border:
+                                    Border.all(color: const Color(0xFFF0EEE8)),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Color(0xFFDBDAD4),
+                                      offset: Offset(0, 2))
+                                ],
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.verified, size: 18, color: Color(0xFF006689)),
+                                  const Icon(Icons.verified,
+                                      size: 18, color: Color(0xFF006689)),
                                   const SizedBox(width: 6),
                                   Text(
-                                    isUrdu ? 'راؤنڈ $round از $maxRounds' : 'Round $round of $maxRounds',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                                    isUrdu
+                                        ? 'راؤنڈ $round از $maxRounds ($progressPercent%)'
+                                        : 'Round $round of $maxRounds ($progressPercent%)',
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF1B1C19),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -517,24 +643,42 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                 setState(() {
                                   isUrdu = !isUrdu;
                                 });
-                                _speak(isUrdu ? 'اردو زبان منتخب ہو گئی' : 'Switched to English');
-                                _showToast(isUrdu ? 'اردو زبان منتخب ہو گئی 🌐' : 'Switched to English 🌐');
+                                _speak(isUrdu
+                                    ? 'اردو زبان منتخب ہو گئی'
+                                    : 'Switched to English');
+                                _showToast(isUrdu
+                                    ? 'اردو زبان منتخب ہو گئی 🌐'
+                                    : 'Switched to English 🌐');
                               },
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 6),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: const Color(0xFFF0EEE8)),
-                                  boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))],
+                                  border: Border.all(
+                                      color: const Color(0xFFF0EEE8)),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                        color: Color(0xFFDBDAD4),
+                                        offset: Offset(0, 2))
+                                  ],
                                 ),
                                 child: Row(
                                   children: [
-                                    const Text('🌐', style: TextStyle(fontSize: 14)),
+                                    const Text('🌐',
+                                        style: TextStyle(fontSize: 14)),
                                     const SizedBox(width: 6),
                                     Text(
-                                      isUrdu ? 'اردو ⇄ English' : 'English ⇄ اردو',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19)),
+                                      isUrdu
+                                          ? 'اردو ⇄ English'
+                                          : 'English ⇄ اردو',
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF1B1C19),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -567,7 +711,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFEAE8E2).withOpacity(0.6),
+                            color: const Color(0xFFF5F3EE),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: const Color(0xFFF0EEE8)),
                           ),
@@ -580,31 +724,49 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                       currentMode = 'PG';
                                       currentQuestionIndex = 0;
                                       round = 1;
+                                      progressPercent =
+                                          ((1 / maxRounds) * 100)
+                                              .round()
+                                              .clamp(0, 100);
                                       disabledOptionIndex = null;
                                       hintUsed = false;
                                     });
-                                    _speakCurrentQuestion();
                                   },
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
                                     decoration: BoxDecoration(
-                                      color: currentMode == 'PG' ? Colors.white : Colors.transparent,
+                                      color: currentMode == 'PG'
+                                          ? const Color(0xFFFFAA1D)
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(16),
-                                      boxShadow: currentMode == 'PG' ? const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))] : null,
+                                      boxShadow: currentMode == 'PG'
+                                          ? const [
+                                              BoxShadow(
+                                                  color: Color(0xFFD4880E),
+                                                  offset: Offset(0, 2))
+                                            ]
+                                          : null,
                                     ),
                                     alignment: Alignment.center,
                                     child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        const Text('👶', style: TextStyle(fontSize: 14)),
+                                        const Text('👶',
+                                            style: TextStyle(fontSize: 14)),
                                         const SizedBox(width: 6),
                                         Text(
-                                          isUrdu ? 'پلے گروپ (PG: ۱–۱۰)' : 'Play Group (PG: 1–10)',
+                                          isUrdu
+                                              ? 'پلے گروپ (۳-۴)'
+                                              : 'Play Group (3-4)',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 12,
                                             fontWeight: FontWeight.w900,
-                                            color: currentMode == 'PG' ? const Color(0xFF006689) : const Color(0xFF3E484F),
+                                            color: currentMode == 'PG'
+                                                ? const Color(0xFF2A1800)
+                                                : const Color(0xFF3E484F),
                                           ),
                                         ),
                                       ],
@@ -619,31 +781,49 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                       currentMode = 'KG';
                                       currentQuestionIndex = 0;
                                       round = 1;
+                                      progressPercent =
+                                          ((1 / maxRounds) * 100)
+                                              .round()
+                                              .clamp(0, 100);
                                       disabledOptionIndex = null;
                                       hintUsed = false;
                                     });
-                                    _speakCurrentQuestion();
                                   },
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
                                     decoration: BoxDecoration(
-                                      color: currentMode == 'KG' ? Colors.white : Colors.transparent,
+                                      color: currentMode == 'KG'
+                                          ? const Color(0xFFFFAA1D)
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(16),
-                                      boxShadow: currentMode == 'KG' ? const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 2))] : null,
+                                      boxShadow: currentMode == 'KG'
+                                          ? const [
+                                              BoxShadow(
+                                                  color: Color(0xFFD4880E),
+                                                  offset: Offset(0, 2))
+                                            ]
+                                          : null,
                                     ),
                                     alignment: Alignment.center,
                                     child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
-                                        const Text('🎒', style: TextStyle(fontSize: 14)),
+                                        const Text('🎒',
+                                            style: TextStyle(fontSize: 14)),
                                         const SizedBox(width: 6),
                                         Text(
-                                          isUrdu ? 'کنڈرگارڈن (KG: ۱–۲۰)' : 'Kindergarten (KG: 1–20)',
+                                          isUrdu
+                                              ? 'کنڈرگارٹن (۴-۵)'
+                                              : 'Kinder (4-5)',
                                           style: TextStyle(
                                             fontFamily: 'Rubik',
                                             fontSize: 12,
                                             fontWeight: FontWeight.w900,
-                                            color: currentMode == 'KG' ? const Color(0xFF006689) : const Color(0xFF3E484F),
+                                            color: currentMode == 'KG'
+                                                ? const Color(0xFF2A1800)
+                                                : const Color(0xFF3E484F),
                                           ),
                                         ),
                                       ],
@@ -661,7 +841,12 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: const Color(0xFFF0EEE8)),
-                            boxShadow: const [BoxShadow(color: Color(0x0D40352C), offset: Offset(0, 4), blurRadius: 16)],
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Color(0x0D40352C),
+                                  offset: Offset(0, 4),
+                                  blurRadius: 16)
+                            ],
                           ),
                           child: Row(
                             children: [
@@ -676,23 +861,38 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFFFDDB6),
                                         borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(color: const Color(0xFFFFB958).withOpacity(0.3)),
-                                        boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 3))],
+                                        border: Border.all(
+                                            color: const Color(0xFFFFB958)
+                                                .withOpacity(0.3)),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                              color: Color(0xFFFFB958),
+                                              offset: Offset(0, 3))
+                                        ],
                                       ),
                                       alignment: Alignment.center,
-                                      child: const Text('🐥', style: TextStyle(fontSize: 30)),
+                                      child: const Text('🐥',
+                                          style: TextStyle(fontSize: 30)),
                                     ),
                                     Positioned(
                                       bottom: -4,
                                       right: -4,
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFF73FDA3),
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: const Color(0xFF24BC6B)),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                              color: const Color(0xFF24BC6B)),
                                         ),
-                                        child: const Text('Pip', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF00210D))),
+                                        child: const Text('Pip',
+                                            style: TextStyle(
+                                                fontFamily: 'Rubik',
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w900,
+                                                color: Color(0xFF00210D))),
                                       ),
                                     ),
                                   ],
@@ -707,10 +907,12 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                     decoration: BoxDecoration(
                                       color: const Color(0xFFF5F3EE),
                                       borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: const Color(0xFFF0EEE8)),
+                                      border: Border.all(
+                                          color: const Color(0xFFF0EEE8)),
                                     ),
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           currentMode == 'PG'
@@ -720,12 +922,22 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                               : (isUrdu
                                                   ? 'کون سا نمبر خالی خانے میں آئے گا؟ 🧩'
                                                   : 'Which number fills the blank? 🧩'),
-                                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19)),
+                                          style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFF1B1C19)),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          isUrdu ? 'دوبارہ سننے کے لیے سپیکر دبائیں 🔊' : 'Tap speaker to hear aloud 🔊',
-                                          style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+                                          isUrdu
+                                              ? 'دوبارہ سننے کے لیے سپیکر دبائیں 🔊'
+                                              : 'Tap speaker to hear aloud 🔊',
+                                          style: const TextStyle(
+                                              fontFamily: 'Nunito Sans',
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF3E484F)),
                                         ),
                                       ],
                                     ),
@@ -734,7 +946,8 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                               ),
                               const SizedBox(width: 10),
                               ScaleTransition(
-                                scale: Tween(begin: 1.0, end: 1.08).animate(_pipPulseController),
+                                scale: Tween(begin: 1.0, end: 1.08)
+                                    .animate(_pipPulseController),
                                 child: InkWell(
                                   onTap: _speakCurrentQuestion,
                                   child: Container(
@@ -743,11 +956,17 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                     decoration: BoxDecoration(
                                       color: const Color(0xFFFFAA1D),
                                       borderRadius: BorderRadius.circular(18),
-                                      border: Border.all(color: Colors.amber.shade300),
-                                      boxShadow: const [BoxShadow(color: Color(0xFF6A4300), offset: Offset(0, 4))],
+                                      border: Border.all(
+                                          color: Colors.amber.shade300),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                            color: Color(0xFF6A4300),
+                                            offset: Offset(0, 4))
+                                      ],
                                     ),
                                     alignment: Alignment.center,
-                                    child: const Icon(Icons.volume_up, color: Color(0xFF6A4300), size: 28),
+                                    child: const Icon(Icons.volume_up,
+                                        color: Color(0xFF6A4300), size: 28),
                                   ),
                                 ),
                               ),
@@ -765,14 +984,23 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                   backgroundColor: Colors.white,
                                   foregroundColor: const Color(0xFF1B1C19),
                                   elevation: 2,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                                  side: const BorderSide(color: Color(0xFFF0EEE8)),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18)),
+                                  side: const BorderSide(
+                                      color: Color(0xFFF0EEE8)),
                                   shadowColor: const Color(0xFFDBDAD4),
                                 ),
                                 onPressed: _giveHint,
-                                icon: const Icon(Icons.lightbulb, color: Color(0xFFFFAA1D), size: 20),
-                                label: Text(isUrdu ? 'اشارہ' : 'Hint', style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold)),
+                                icon: const Icon(Icons.lightbulb,
+                                    color: Color(0xFFFFAA1D), size: 20),
+                                label: Text(
+                                    isUrdu ? 'اشارہ' : 'Hint',
+                                    style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -782,14 +1010,23 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                   backgroundColor: Colors.white,
                                   foregroundColor: const Color(0xFF1B1C19),
                                   elevation: 2,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                                  side: const BorderSide(color: Color(0xFFF0EEE8)),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18)),
+                                  side: const BorderSide(
+                                      color: Color(0xFFF0EEE8)),
                                   shadowColor: const Color(0xFFDBDAD4),
                                 ),
                                 onPressed: _speakCurrentQuestion,
-                                icon: const Icon(Icons.replay, color: Color(0xFF006689), size: 20),
-                                label: Text(isUrdu ? 'دہرائیں' : 'Repeat', style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold)),
+                                icon: const Icon(Icons.replay,
+                                    color: Color(0xFF006689), size: 20),
+                                label: Text(
+                                    isUrdu ? 'دہرائیں' : 'Repeat',
+                                    style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -799,14 +1036,23 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                   backgroundColor: Colors.white,
                                   foregroundColor: const Color(0xFF1B1C19),
                                   elevation: 2,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                                  side: const BorderSide(color: Color(0xFFF0EEE8)),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18)),
+                                  side: const BorderSide(
+                                      color: Color(0xFFF0EEE8)),
                                   shadowColor: const Color(0xFFDBDAD4),
                                 ),
                                 onPressed: _skipQuestion,
-                                icon: const Icon(Icons.skip_next, color: Color(0xFF6E7980), size: 20),
-                                label: Text(isUrdu ? 'چھوڑیں' : 'Skip', style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold)),
+                                icon: const Icon(Icons.skip_next,
+                                    color: Color(0xFF6E7980), size: 20),
+                                label: Text(
+                                    isUrdu ? 'چھوڑیں' : 'Skip',
+                                    style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold)),
                               ),
                             ),
                           ],
@@ -824,15 +1070,22 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                         child: Material(
                           color: Colors.transparent,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 10),
                             decoration: BoxDecoration(
                               color: toastBgColor,
                               borderRadius: BorderRadius.circular(24),
-                              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black26, blurRadius: 10)
+                              ],
                             ),
                             child: Text(
                               toastMessage ?? '',
-                              style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, color: toastTextColor, fontSize: 13),
+                              style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontWeight: FontWeight.bold,
+                                  color: toastTextColor,
+                                  fontSize: 13),
                             ),
                           ),
                         ),
@@ -871,13 +1124,18 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           return Opacity(
             opacity: isDisabled ? 0.3 : 1.0,
             child: InkWell(
-              onTap: isDisabled ? null : () => _handleAnswerSelection(isCorrect, idx, displayedOptions[idx]),
+              onTap: isDisabled
+                  ? null
+                  : () => _handleAnswerSelection(
+                      isCorrect, idx, displayedOptions[idx]),
               child: Container(
                 decoration: BoxDecoration(
                   color: boxColor,
                   borderRadius: BorderRadius.circular(28),
                   border: Border.all(color: accent['bg'] as Color, width: 2),
-                  boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 5))],
+                  boxShadow: const [
+                    BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 5))
+                  ],
                 ),
                 child: Stack(
                   alignment: Alignment.center,
@@ -895,7 +1153,11 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                         alignment: Alignment.center,
                         child: Text(
                           accent['badge'] as String,
-                          style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: accent['text'] as Color),
+                          style: TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              color: accent['text'] as Color),
                         ),
                       ),
                     ),
@@ -927,18 +1189,30 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
               color: Colors.white,
               borderRadius: BorderRadius.circular(28),
               border: Border.all(color: const Color(0xFFF0EEE8)),
-              boxShadow: const [BoxShadow(color: Color(0x0D40352C), offset: Offset(0, 4), blurRadius: 16)],
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x0D40352C),
+                    offset: Offset(0, 4),
+                    blurRadius: 16)
+              ],
             ),
             child: Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.extension, color: Color(0xFFFFAA1D), size: 20),
+                    const Icon(Icons.extension,
+                        color: Color(0xFFFFAA1D), size: 20),
                     const SizedBox(width: 6),
                     Text(
-                      isUrdu ? 'نمبر کا تسلسل مکمل کریں' : 'COMPLETE THE NUMBER SEQUENCE',
-                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF3E484F)),
+                      isUrdu
+                          ? 'نمبر کا تسلسل مکمل کریں'
+                          : 'COMPLETE THE NUMBER SEQUENCE',
+                      style: const TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF3E484F)),
                     ),
                   ],
                 ),
@@ -947,7 +1221,8 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: List.generate(q.sequence.length, (idx) {
                     bool isMissingSlot = idx == q.missingIndex;
-                    Color seqColor = sequenceBoxColors[idx % sequenceBoxColors.length];
+                    Color seqColor =
+                        sequenceBoxColors[idx % sequenceBoxColors.length];
                     return Row(
                       children: [
                         Container(
@@ -955,16 +1230,22 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                           height: 72,
                           decoration: BoxDecoration(
                             color: isMissingSlot
-                                ? (filledSequenceAnswer != null ? const Color(0xFF73FDA3) : const Color(0xFFFFDDB6))
+                                ? (filledSequenceAnswer != null
+                                    ? const Color(0xFF73FDA3)
+                                    : const Color(0xFFFFDDB6))
                                 : seqColor,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: isMissingSlot ? const Color(0xFF845400) : Colors.amber.shade200,
+                              color: isMissingSlot
+                                  ? const Color(0xFF845400)
+                                  : Colors.amber.shade200,
                               width: isMissingSlot ? 2 : 1.5,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: isMissingSlot ? const Color(0xFFFFB958) : const Color(0xFFDBDAD4),
+                                color: isMissingSlot
+                                    ? const Color(0xFFFFB958)
+                                    : const Color(0xFFDBDAD4),
                                 offset: const Offset(0, 3),
                               ),
                             ],
@@ -972,20 +1253,25 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                           alignment: Alignment.center,
                           child: Text(
                             isMissingSlot
-                                ? (filledSequenceAnswer != null ? '${displayedOptions[filledSequenceAnswer!]}' : '?')
+                                ? (filledSequenceAnswer != null
+                                    ? '${displayedOptions[filledSequenceAnswer!]}'
+                                    : '?')
                                 : q.sequence[idx],
                             style: TextStyle(
                               fontFamily: 'Rubik',
                               fontSize: 28,
                               fontWeight: FontWeight.w900,
-                              color: isMissingSlot ? const Color(0xFF845400) : const Color(0xFF1B1C19),
+                              color: isMissingSlot
+                                  ? const Color(0xFF845400)
+                                  : const Color(0xFF1B1C19),
                             ),
                           ),
                         ),
                         if (idx < q.sequence.length - 1)
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: 4.0),
-                            child: Icon(Icons.arrow_forward, size: 16, color: Color(0xFFBDC8D0)),
+                            child: Icon(Icons.arrow_forward,
+                                size: 16, color: Color(0xFFBDC8D0)),
                           ),
                       ],
                     );
@@ -1008,18 +1294,25 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
             itemBuilder: (context, idx) {
               bool isDisabled = disabledOptionIndex == idx;
               bool isCorrect = q.options[idx] == q.answer;
-              Color gridBoxColor = sequenceBoxColors[idx % sequenceBoxColors.length];
+              Color gridBoxColor =
+                  sequenceBoxColors[idx % sequenceBoxColors.length];
 
               return Opacity(
                 opacity: isDisabled ? 0.3 : 1.0,
                 child: InkWell(
-                  onTap: isDisabled ? null : () => _handleAnswerSelection(isCorrect, idx, displayedOptions[idx]),
+                  onTap: isDisabled
+                      ? null
+                      : () => _handleAnswerSelection(
+                          isCorrect, idx, displayedOptions[idx]),
                   child: Container(
                     decoration: BoxDecoration(
                       color: gridBoxColor,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.blue.shade100, width: 1.5),
-                      boxShadow: const [BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 4))],
+                      border:
+                          Border.all(color: Colors.blue.shade100, width: 1.5),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0xFFDBDAD4), offset: Offset(0, 4))
+                      ],
                     ),
                     alignment: Alignment.center,
                     child: Text(

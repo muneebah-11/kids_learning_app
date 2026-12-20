@@ -44,5 +44,15 @@
       "correctAnswer": "Eyes",
       "options": ["Eyes", "Ears", "Hands"]
     }
+  ],
+  "mediaItems": [
+   
+    {
+      "id": "test_img",
+      "moduleId": "urdu_haroof",
+      "type": "image",
+      "path": "assets/images/haroof_letters.png",
+      "label": "Test Chart"
+    }
   ]
 }
