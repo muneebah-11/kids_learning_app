@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
+import '../../../../services/admin_content_sync.dart';
 
 class WordModel {
+  final String id;
   final String titleUrdu;
   final String titleEng;
   final String subtitle;
@@ -14,6 +17,7 @@ class WordModel {
   final Color pastelFg;
 
   const WordModel({
+    required this.id,
     required this.titleUrdu,
     required this.titleEng,
     required this.subtitle,
@@ -26,17 +30,72 @@ class WordModel {
   });
 }
 
+String _resolveWordExplorerGrade(dynamic childAge, dynamic childClass) {
+  final String classStr = (childClass ?? '').toString().toLowerCase().trim();
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5') ||
+      classStr.contains('کے جی')) {
+    return 'kg';
+  }
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4') ||
+      classStr.contains('پلے گروپ')) {
+    return 'pg';
+  }
+
+  final String ageStr = (childAge ?? '').toString().trim();
+  final int? parsedAge = int.tryParse(ageStr);
+  if (parsedAge != null) {
+    return parsedAge >= 4 ? 'kg' : 'pg';
+  }
+  if (ageStr.contains('4') || ageStr.contains('5')) {
+    return 'kg';
+  }
+  return 'pg';
+}
+
+Future<int> _resolveWordExplorerChildId(int? providedChildId) async {
+  final int targetId = await db_helper.DatabaseHelper.instance
+      .resolveTargetChildId(providedChildId);
+  await db_helper.DatabaseHelper.instance.setActiveChildId(targetId);
+  return targetId;
+}
+
 class WordExplorerScreen extends StatefulWidget {
-  const WordExplorerScreen({Key? key}) : super(key: key);
+  final int? childId;
+  final dynamic childAge;
+  final String? childClass;
+
+  const WordExplorerScreen({
+    super.key,
+    this.childId,
+    this.childAge,
+    this.childClass,
+  });
 
   @override
   State<WordExplorerScreen> createState() => _WordExplorerScreenState();
 }
 
 class _WordExplorerScreenState extends State<WordExplorerScreen> {
-  String currentGrade = 'pg'; // 'pg' (Alif to Seen) | 'kg' (Sheen to Yeh)
+  late String currentGrade; // 'pg' (Alif to Seen) | 'kg' (Sheen to Yeh)
+  late String childAllowedGrade;
   int selectedIndex = 0;
   late FlutterTts flutterTts;
+
+  List<WordModel> _adminPgWords = [];
+  List<WordModel> _adminKgWords = [];
+  final Set<String> _viewedProgressKeys = {};
+
+  static const List<List<Color>> _pastelPalette = [
+    [Color(0xFFC2E8FF), Color(0xFF004D68)],
+    [Color(0xFFFFDDB6), Color(0xFF643F00)],
+    [Color(0xFFC5E8CF), Color(0xFF005229)],
+    [Color(0xFFE7D6FF), Color(0xFF4E2B7A)],
+    [Color(0xFFFFE0EC), Color(0xFF7A1C4B)],
+  ];
 
   final Map<String, String> letterPronounciation = const {
     'ا': 'الف',
@@ -83,436 +142,340 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
 
   // PG Words: Alif to Seen (ا سے س)
   final List<WordModel> pgWords = const [
-    WordModel(
-      titleUrdu: 'انگور',
-      titleEng: 'Angoor',
-      subtitle: 'Grapes',
-      letterInfo: 'حرف ا (Alif)',
-      cardChar: 'ا',
-      torrLetters: ['ا', 'ن', 'گ', 'و', 'ر'],
-      emoji: '🍇',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'آم',
-      titleEng: 'Aam',
-      subtitle: 'Mango',
-      letterInfo: 'حرف آ (Alif Madd)',
-      cardChar: 'آ',
-      torrLetters: ['آ', 'م'],
-      emoji: '🥭',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'بلی',
-      titleEng: 'Billi',
-      subtitle: 'Cat',
-      letterInfo: 'حرف ب (Bay)',
-      cardChar: 'ب',
-      torrLetters: ['ب', 'ل', 'ی'],
-      emoji: '🐱',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'پنکھا',
-      titleEng: 'Pankha',
-      subtitle: 'Fan',
-      letterInfo: 'حرف پ (Pey)',
-      cardChar: 'پ',
-      torrLetters: ['پ', 'ن', 'ک', 'ھ', 'ا'],
-      emoji: '🪭',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'تتلی',
-      titleEng: 'Titli',
-      subtitle: 'Butterfly',
-      letterInfo: 'حرف ت (Tey)',
-      cardChar: 'ت',
-      torrLetters: ['ت', 'ت', 'ل', 'ی'],
-      emoji: '🦋',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'ٹوپی',
-      titleEng: 'Topi',
-      subtitle: 'Cap',
-      letterInfo: 'حرف ٹ (Ttey)',
-      cardChar: 'ٹ',
-      torrLetters: ['ٹ', 'و', 'پ', 'ی'],
-      emoji: '🧢',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'ثمر',
-      titleEng: 'Samar',
-      subtitle: 'Fruit',
-      letterInfo: 'حرف ث (Sey)',
-      cardChar: 'ث',
-      torrLetters: ['ث', 'م', 'ر'],
-      emoji: '🍓',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'جہاز',
-      titleEng: 'Jahaaz',
-      subtitle: 'Aeroplane',
-      letterInfo: 'حرف ج (Jeem)',
-      cardChar: 'ج',
-      torrLetters: ['ج', 'ہ', 'ا', 'ز'],
-      emoji: '✈️',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'چاند',
-      titleEng: 'Chaand',
-      subtitle: 'Moon',
-      letterInfo: 'حرف چ (Chey)',
-      cardChar: 'چ',
-      torrLetters: ['چ', 'ا', 'ن', 'د'],
-      emoji: '🌙',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'حلوہ',
-      titleEng: 'Halwa',
-      subtitle: 'Sweet Dish',
-      letterInfo: 'حرف ح (Hey)',
-      cardChar: 'ح',
-      torrLetters: ['ح', 'ل', 'و', 'ہ'],
-      emoji: '🍯',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'خرگوش',
-      titleEng: 'Khargosh',
-      subtitle: 'Rabbit',
-      letterInfo: 'حرف خ (Khey)',
-      cardChar: 'خ',
-      torrLetters: ['خ', 'ر', 'گ', 'و', 'ش'],
-      emoji: '🐰',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'درخت',
-      titleEng: 'Darakht',
-      subtitle: 'Tree',
-      letterInfo: 'حرف د (Daal)',
-      cardChar: 'د',
-      torrLetters: ['د', 'ر', 'خ', 'ت'],
-      emoji: '🌳',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'ڈھول',
-      titleEng: 'Dhol',
-      subtitle: 'Drum',
-      letterInfo: 'حرف ڈ (Ddaal)',
-      cardChar: 'ڈ',
-      torrLetters: ['ڈ', 'ھ', 'و', 'ل'],
-      emoji: '🥁',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'ذخیرہ',
-      titleEng: 'Zakheera',
-      subtitle: 'Treasure',
-      letterInfo: 'حرف ذ (Zaal)',
-      cardChar: 'ذ',
-      torrLetters: ['ذ', 'خ', 'ی', 'ر', 'ہ'],
-      emoji: '💎',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'ریل گاڑی',
-      titleEng: 'Rail Gaadi',
-      subtitle: 'Train',
-      letterInfo: 'حرف ر (Ray)',
-      cardChar: 'ر',
-      torrLetters: ['ر', 'ی', 'ل', 'گ', 'ا', 'ڑ', 'ی'],
-      emoji: '🚂',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'پہاڑ',
-      titleEng: 'Pahar',
-      subtitle: 'Mountain',
-      letterInfo: 'حرف ڑ (Rray)',
-      cardChar: 'ڑ',
-      torrLetters: ['پ', 'ہ', 'ا', 'ڑ'],
-      emoji: '🏔️',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'زرافہ',
-      titleEng: 'Zarrafa',
-      subtitle: 'Giraffe',
-      letterInfo: 'حرف ز (Zay)',
-      cardChar: 'ز',
-      torrLetters: ['ز', 'ر', 'ا', 'ف', 'ہ'],
-      emoji: '🦒',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'ژالہ باری',
-      titleEng: 'Hailstorm',
-      subtitle: 'Snow',
-      letterInfo: 'حرف ژ (Zhey)',
-      cardChar: 'ژ',
-      torrLetters: ['ژ', 'ا', 'ل', 'ہ', 'ب', 'ا', 'ر', 'ی'],
-      emoji: '🌨️',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'سیب',
-      titleEng: 'Saib',
-      subtitle: 'Apple',
-      letterInfo: 'حرف س (Seen)',
-      cardChar: 'س',
-      torrLetters: ['س', 'ی', 'ب'],
-      emoji: '🍏',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
+    WordModel(id: 'wp-1', titleUrdu: 'انگور', titleEng: 'Angoor', subtitle: 'Grapes', letterInfo: 'حرف ا (Alif)', cardChar: 'ا', torrLetters: ['ا', 'ن', 'گ', 'و', 'ر'], emoji: '🍇', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wp-2', titleUrdu: 'آم', titleEng: 'Aam', subtitle: 'Mango', letterInfo: 'حرف آ (Alif Madd)', cardChar: 'آ', torrLetters: ['آ', 'م'], emoji: '🥭', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wp-3', titleUrdu: 'بلی', titleEng: 'Billi', subtitle: 'Cat', letterInfo: 'حرف ب (Bay)', cardChar: 'ب', torrLetters: ['ب', 'ل', 'ی'], emoji: '🐱', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wp-4', titleUrdu: 'پنکھا', titleEng: 'Pankha', subtitle: 'Fan', letterInfo: 'حرف پ (Pey)', cardChar: 'پ', torrLetters: ['پ', 'ن', 'ک', 'ھ', 'ا'], emoji: '🪭', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wp-5', titleUrdu: 'تتلی', titleEng: 'Titli', subtitle: 'Butterfly', letterInfo: 'حرف ت (Tey)', cardChar: 'ت', torrLetters: ['ت', 'ت', 'ل', 'ی'], emoji: '🦋', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wp-6', titleUrdu: 'ٹوپی', titleEng: 'Topi', subtitle: 'Cap', letterInfo: 'حرف ٹ (Ttey)', cardChar: 'ٹ', torrLetters: ['ٹ', 'و', 'پ', 'ی'], emoji: '🧢', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wp-7', titleUrdu: 'ثمر', titleEng: 'Samar', subtitle: 'Fruit', letterInfo: 'حرف ث (Sey)', cardChar: 'ث', torrLetters: ['ث', 'م', 'ر'], emoji: '🍓', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wp-8', titleUrdu: 'جہاز', titleEng: 'Jahaaz', subtitle: 'Aeroplane', letterInfo: 'حرف ج (Jeem)', cardChar: 'ج', torrLetters: ['ج', 'ہ', 'ا', 'ز'], emoji: '✈️', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wp-9', titleUrdu: 'چاند', titleEng: 'Chaand', subtitle: 'Moon', letterInfo: 'حرف چ (Chey)', cardChar: 'چ', torrLetters: ['چ', 'ا', 'ن', 'د'], emoji: '🌙', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wp-10', titleUrdu: 'حلوہ', titleEng: 'Halwa', subtitle: 'Sweet Dish', letterInfo: 'حرف ح (Hey)', cardChar: 'ح', torrLetters: ['ح', 'ل', 'و', 'ہ'], emoji: '🍯', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wp-11', titleUrdu: 'خرگوش', titleEng: 'Khargosh', subtitle: 'Rabbit', letterInfo: 'حرف خ (Khey)', cardChar: 'خ', torrLetters: ['خ', 'ر', 'گ', 'و', 'ش'], emoji: '🐰', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wp-12', titleUrdu: 'درخت', titleEng: 'Darakht', subtitle: 'Tree', letterInfo: 'حرف د (Daal)', cardChar: 'د', torrLetters: ['د', 'ر', 'خ', 'ت'], emoji: '🌳', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wp-13', titleUrdu: 'ڈھول', titleEng: 'Dhol', subtitle: 'Drum', letterInfo: 'حرف ڈ (Ddaal)', cardChar: 'ڈ', torrLetters: ['ڈ', 'ھ', 'و', 'ل'], emoji: '🥁', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wp-14', titleUrdu: 'ذخیرہ', titleEng: 'Zakheera', subtitle: 'Treasure', letterInfo: 'حرف ذ (Zaal)', cardChar: 'ذ', torrLetters: ['ذ', 'خ', 'ی', 'ر', 'ہ'], emoji: '💎', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wp-15', titleUrdu: 'ریل گاڑی', titleEng: 'Rail Gaadi', subtitle: 'Train', letterInfo: 'حرف ر (Ray)', cardChar: 'ر', torrLetters: ['ر', 'ی', 'ل', 'گ', 'ا', 'ڑ', 'ی'], emoji: '🚂', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wp-16', titleUrdu: 'پہاڑ', titleEng: 'Pahar', subtitle: 'Mountain', letterInfo: 'حرف ڑ (Rray)', cardChar: 'ڑ', torrLetters: ['پ', 'ہ', 'ا', 'ڑ'], emoji: '🏔️', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wp-17', titleUrdu: 'زرافہ', titleEng: 'Zarrafa', subtitle: 'Giraffe', letterInfo: 'حرف ز (Zay)', cardChar: 'ز', torrLetters: ['ز', 'ر', 'ا', 'ف', 'ہ'], emoji: '🦒', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wp-18', titleUrdu: 'ژالہ باری', titleEng: 'Hailstorm', subtitle: 'Snow', letterInfo: 'حرف ژ (Zhey)', cardChar: 'ژ', torrLetters: ['ژ', 'ا', 'ل', 'ہ', 'ب', 'ا', 'ر', 'ی'], emoji: '🌨️', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wp-19', titleUrdu: 'سیب', titleEng: 'Saib', subtitle: 'Apple', letterInfo: 'حرف س (Seen)', cardChar: 'س', torrLetters: ['س', 'ی', 'ب'], emoji: '🍏', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
   ];
 
   // KG Words: Sheen to Yeh (ش سے ے)
   final List<WordModel> kgWords = const [
-    WordModel(
-      titleUrdu: 'شیر',
-      titleEng: 'Sher',
-      subtitle: 'Lion',
-      letterInfo: 'حرف ش (Sheen)',
-      cardChar: 'ش',
-      torrLetters: ['ش', 'ی', 'ر'],
-      emoji: '🦁',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'صندوق',
-      titleEng: 'Sandooq',
-      subtitle: 'Box',
-      letterInfo: 'حرف ص (Suad)',
-      cardChar: 'ص',
-      torrLetters: ['ص', 'ن', 'د', 'و', 'ق'],
-      emoji: '📦',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'ضیافت',
-      titleEng: 'Ziyafat',
-      subtitle: 'Feast',
-      letterInfo: 'حرف ض (Zuad)',
-      cardChar: 'ض',
-      torrLetters: ['ض', 'ی', 'ا', 'ف', 'ت'],
-      emoji: '🍽️',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'طوطا',
-      titleEng: 'Tota',
-      subtitle: 'Parrot',
-      letterInfo: 'حرف ط (Toyen)',
-      cardChar: 'ط',
-      torrLetters: ['ط', 'و', 'ط', 'ا'],
-      emoji: '🦜',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'ظروف',
-      titleEng: 'Zuroof',
-      subtitle: 'Utensils',
-      letterInfo: 'حرف ظ (Zoyen)',
-      cardChar: 'ظ',
-      torrLetters: ['ظ', 'ر', 'و', 'ف'],
-      emoji: '🏺',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'عینک',
-      titleEng: 'Ainak',
-      subtitle: 'Glasses',
-      letterInfo: 'حرف ع (Ain)',
-      cardChar: 'ع',
-      torrLetters: ['ع', 'ی', 'ن', 'ک'],
-      emoji: '👓',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'غبارہ',
-      titleEng: 'Ghubara',
-      subtitle: 'Balloon',
-      letterInfo: 'حرف غ (Ghain)',
-      cardChar: 'غ',
-      torrLetters: ['غ', 'ب', 'ا', 'ر', 'ہ'],
-      emoji: '🎈',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'فوارہ',
-      titleEng: 'Fawwara',
-      subtitle: 'Fountain',
-      letterInfo: 'حرف ف (Fay)',
-      cardChar: 'ف',
-      torrLetters: ['ف', 'و', 'ا', 'ر', 'ہ'],
-      emoji: '⛲',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'قلم',
-      titleEng: 'Qalam',
-      subtitle: 'Pen',
-      letterInfo: 'حرف ق (Qaaf)',
-      cardChar: 'ق',
-      torrLetters: ['ق', 'ل', 'م'],
-      emoji: '🖊️',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'کتاب',
-      titleEng: 'Kitab',
-      subtitle: 'Book',
-      letterInfo: 'حرف ک (Kaaf)',
-      cardChar: 'ک',
-      torrLetters: ['ک', 'ت', 'ا', 'ب'],
-      emoji: '📖',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'گڑیا',
-      titleEng: 'Guriya',
-      subtitle: 'Doll',
-      letterInfo: 'حرف گ (Gaaf)',
-      cardChar: 'گ',
-      torrLetters: ['گ', 'ڑ', 'ی', 'ا'],
-      emoji: '🪆',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'لیمو',
-      titleEng: 'Leemu',
-      subtitle: 'Lemon',
-      letterInfo: 'حرف ل (Laam)',
-      cardChar: 'ل',
-      torrLetters: ['ل', 'ی', 'م', 'و'],
-      emoji: '🍋',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'مور',
-      titleEng: 'Mor',
-      subtitle: 'Peacock',
-      letterInfo: 'حرف م (Meem)',
-      cardChar: 'م',
-      torrLetters: ['م', 'و', 'ر'],
-      emoji: '🦚',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'نلکا',
-      titleEng: 'Nalka',
-      subtitle: 'Water Tap',
-      letterInfo: 'حرف ن (Noon)',
-      cardChar: 'ن',
-      torrLetters: ['ن', 'ل', 'ک', 'ا'],
-      emoji: '🚰',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'ورق',
-      titleEng: 'Waraq',
-      subtitle: 'Page',
-      letterInfo: 'حرف و (Wao)',
-      cardChar: 'و',
-      torrLetters: ['و', 'ر', 'ق'],
-      emoji: '📄',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
-    WordModel(
-      titleUrdu: 'ہاتھی',
-      titleEng: 'Haathi',
-      subtitle: 'Elephant',
-      letterInfo: 'حرف ہ (Choti Hey)',
-      cardChar: 'ہ',
-      torrLetters: ['ہ', 'ا', 'ت', 'ھ', 'ی'],
-      emoji: '🐘',
-      pastelBg: Color(0xFFE7D6FF),
-      pastelFg: Color(0xFF4E2B7A),
-    ),
-    WordModel(
-      titleUrdu: 'چائے',
-      titleEng: 'Chaye',
-      subtitle: 'Tea',
-      letterInfo: 'حرف ء (Hamzah)',
-      cardChar: 'ء',
-      torrLetters: ['چ', 'ا', 'ئ', 'ے'],
-      emoji: '☕',
-      pastelBg: Color(0xFFC2E8FF),
-      pastelFg: Color(0xFF004D68),
-    ),
-    WordModel(
-      titleUrdu: 'یکہ',
-      titleEng: 'Yakka',
-      subtitle: 'Horse Cart',
-      letterInfo: 'حرف ی (Choti Yey)',
-      cardChar: 'ی',
-      torrLetters: ['ی', 'ک', 'ہ'],
-      emoji: '🐴',
-      pastelBg: Color(0xFFC5E8CF),
-      pastelFg: Color(0xFF005229),
-    ),
-    WordModel(
-      titleUrdu: 'طوطے',
-      titleEng: 'Totay',
-      subtitle: 'Parrots',
-      letterInfo: 'حرف ے (Badi Yey)',
-      cardChar: 'ے',
-      torrLetters: ['ط', 'و', 'ط', 'ے'],
-      emoji: '🦜',
-      pastelBg: Color(0xFFFFDDB6),
-      pastelFg: Color(0xFF643F00),
-    ),
+    WordModel(id: 'wk-1', titleUrdu: 'شیر', titleEng: 'Sher', subtitle: 'Lion', letterInfo: 'حرف ش (Sheen)', cardChar: 'ش', torrLetters: ['ش', 'ی', 'ر'], emoji: '🦁', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wk-2', titleUrdu: 'صندوق', titleEng: 'Sandooq', subtitle: 'Box', letterInfo: 'حرف ص (Suad)', cardChar: 'ص', torrLetters: ['ص', 'ن', 'د', 'و', 'ق'], emoji: '📦', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wk-3', titleUrdu: 'ضیافت', titleEng: 'Ziyafat', subtitle: 'Feast', letterInfo: 'حرف ض (Zuad)', cardChar: 'ض', torrLetters: ['ض', 'ی', 'ا', 'ف', 'ت'], emoji: '🍽️', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wk-4', titleUrdu: 'طوطا', titleEng: 'Tota', subtitle: 'Parrot', letterInfo: 'حرف ط (Toyen)', cardChar: 'ط', torrLetters: ['ط', 'و', 'ط', 'ا'], emoji: '🦜', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wk-5', titleUrdu: 'ظروف', titleEng: 'Zuroof', subtitle: 'Utensils', letterInfo: 'حرف ظ (Zoyen)', cardChar: 'ظ', torrLetters: ['ظ', 'ر', 'و', 'ف'], emoji: '🏺', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wk-6', titleUrdu: 'عینک', titleEng: 'Ainak', subtitle: 'Glasses', letterInfo: 'حرف ع (Ain)', cardChar: 'ع', torrLetters: ['ع', 'ی', 'ن', 'ک'], emoji: '👓', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wk-7', titleUrdu: 'غبارہ', titleEng: 'Ghubara', subtitle: 'Balloon', letterInfo: 'حرف غ (Ghain)', cardChar: 'غ', torrLetters: ['غ', 'ب', 'ا', 'ر', 'ہ'], emoji: '🎈', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wk-8', titleUrdu: 'فوارہ', titleEng: 'Fawwara', subtitle: 'Fountain', letterInfo: 'حرف ف (Fay)', cardChar: 'ف', torrLetters: ['ف', 'و', 'ا', 'ر', 'ہ'], emoji: '⛲', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wk-9', titleUrdu: 'قلم', titleEng: 'Qalam', subtitle: 'Pen', letterInfo: 'حرف ق (Qaaf)', cardChar: 'ق', torrLetters: ['ق', 'ل', 'م'], emoji: '🖊️', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wk-10', titleUrdu: 'کتاب', titleEng: 'Kitab', subtitle: 'Book', letterInfo: 'حرف ک (Kaaf)', cardChar: 'ک', torrLetters: ['ک', 'ت', 'ا', 'ب'], emoji: '📖', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wk-11', titleUrdu: 'گڑیا', titleEng: 'Guriya', subtitle: 'Doll', letterInfo: 'حرف گ (Gaaf)', cardChar: 'گ', torrLetters: ['گ', 'ڑ', 'ی', 'ا'], emoji: '🪆', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wk-12', titleUrdu: 'لیمو', titleEng: 'Leemu', subtitle: 'Lemon', letterInfo: 'حرف ل (Laam)', cardChar: 'ل', torrLetters: ['ل', 'ی', 'م', 'و'], emoji: '🍋', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wk-13', titleUrdu: 'مور', titleEng: 'Mor', subtitle: 'Peacock', letterInfo: 'حرف م (Meem)', cardChar: 'م', torrLetters: ['م', 'و', 'ر'], emoji: '🦚', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wk-14', titleUrdu: 'نلکا', titleEng: 'Nalka', subtitle: 'Water Tap', letterInfo: 'حرف ن (Noon)', cardChar: 'ن', torrLetters: ['ن', 'ل', 'ک', 'ا'], emoji: '🚰', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wk-15', titleUrdu: 'ورق', titleEng: 'Waraq', subtitle: 'Page', letterInfo: 'حرف و (Wao)', cardChar: 'و', torrLetters: ['و', 'ر', 'ق'], emoji: '📄', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
+    WordModel(id: 'wk-16', titleUrdu: 'ہاتھی', titleEng: 'Haathi', subtitle: 'Elephant', letterInfo: 'حرف ہ (Choti Hey)', cardChar: 'ہ', torrLetters: ['ہ', 'ا', 'ت', 'ھ', 'ی'], emoji: '🐘', pastelBg: Color(0xFFE7D6FF), pastelFg: Color(0xFF4E2B7A)),
+    WordModel(id: 'wk-17', titleUrdu: 'چائے', titleEng: 'Chaye', subtitle: 'Tea', letterInfo: 'حرف ء (Hamzah)', cardChar: 'ء', torrLetters: ['چ', 'ا', 'ئ', 'ے'], emoji: '☕', pastelBg: Color(0xFFC2E8FF), pastelFg: Color(0xFF004D68)),
+    WordModel(id: 'wk-18', titleUrdu: 'یکہ', titleEng: 'Yakka', subtitle: 'Horse Cart', letterInfo: 'حرف ی (Choti Yey)', cardChar: 'ی', torrLetters: ['ی', 'ک', 'ہ'], emoji: '🐴', pastelBg: Color(0xFFC5E8CF), pastelFg: Color(0xFF005229)),
+    WordModel(id: 'wk-19', titleUrdu: 'طوطے', titleEng: 'Totay', subtitle: 'Parrots', letterInfo: 'حرف ے (Badi Yey)', cardChar: 'ے', torrLetters: ['ط', 'و', 'ط', 'ے'], emoji: '🦜', pastelBg: Color(0xFFFFDDB6), pastelFg: Color(0xFF643F00)),
   ];
 
-  List<WordModel> get activeDataset => currentGrade == 'pg' ? pgWords : kgWords;
+  String _normalizeUrduCompare(String input) {
+    return input
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll(RegExp(r'[\-\s–—]+'), '')
+        .trim()
+        .toLowerCase();
+  }
+
+  String _inferEmojiFromText(String rawText, {String fallback = '📄'}) {
+    final lower = rawText.toLowerCase();
+    final norm = _normalizeUrduCompare(rawText);
+
+    final List<MapEntry<List<String>, String>> rules = [
+      MapEntry(['ورق', 'صفحہ', 'page', 'paper', 'waraq'], '📄'),
+      MapEntry(['جگ', 'jug', 'صراحی'], '🫗'),
+      MapEntry(['درخت', 'tree', 'darakht'], '🌳'),
+      MapEntry(['جھاڑو', 'broom', 'jharoo'], '🧹'),
+      MapEntry(['بلا', 'bat', 'balla'], '🏏'),
+      MapEntry(['دروازہ', 'door', 'darwaza'], '🚪'),
+      MapEntry(['یکہ', 'yakka', 'horse', 'گھوڑا'], '🐴'),
+      MapEntry(['انگور', 'grapes', 'angoor'], '🍇'),
+      MapEntry(['آم', 'aam', 'mango'], '🥭'),
+      MapEntry(['بلی', 'billi', 'cat'], '🐱'),
+      MapEntry(['بستہ', 'basta', 'bag'], '🎒'),
+      MapEntry(['پنکھا', 'pankha', 'fan'], '🪭'),
+      MapEntry(['پتنگ', 'patang', 'kite'], '🪁'),
+      MapEntry(['تتلی', 'titli', 'butterfly'], '🦋'),
+      MapEntry(['تالا', 'taala', 'lock'], '🔒'),
+      MapEntry(['ٹماٹر', 'tamatar', 'tomato'], '🍅'),
+      MapEntry(['ٹوپی', 'topi', 'cap'], '🧢'),
+      MapEntry(['ثمر', 'samar', 'fruit'], '🍓'),
+      MapEntry(['جہاز', 'jahaaz', 'plane'], '✈️'),
+      MapEntry(['چڑیا', 'chiriya', 'bird'], '🐦'),
+      MapEntry(['چاند', 'chaand', 'moon'], '🌙'),
+      MapEntry(['حلوہ', 'halwa'], '🍯'),
+      MapEntry(['خربوزہ', 'kharbooza', 'melon'], '🍈'),
+      MapEntry(['خرگوش', 'khargosh', 'rabbit'], '🐰'),
+      MapEntry(['ڈھول', 'dhol', 'drum'], '🥁'),
+      MapEntry(['ریل', 'rail', 'train'], '🚂'),
+      MapEntry(['پہاڑ', 'pahar', 'mountain'], '🏔️'),
+      MapEntry(['زیبرا', 'zebra'], '🦓'),
+      MapEntry(['زرافہ', 'zarrafa', 'giraffe'], '🦒'),
+      MapEntry(['سیب', 'saib', 'apple'], '🍏'),
+      MapEntry(['سورج', 'suraj', 'sun'], '☀️'),
+      MapEntry(['شیر', 'sher', 'lion'], '🦁'),
+      MapEntry(['شہد', 'shehad', 'honey'], '🍯'),
+      MapEntry(['طوطا', 'طوطے', 'tota', 'parrot'], '🦜'),
+      MapEntry(['عینک', 'ainak', 'glasses'], '👓'),
+      MapEntry(['غبارہ', 'ghubara', 'balloon'], '🎈'),
+      MapEntry(['قلم', 'qalam', 'pen'], '🖊️'),
+      MapEntry(['کتاب', 'kitaab', 'kitab', 'book'], '📖'),
+      MapEntry(['گڑیا', 'guriya', 'doll'], '🪆'),
+      MapEntry(['لیمو', 'leemu', 'lemon'], '🍋'),
+      MapEntry(['مور', 'more', 'mor', 'peacock'], '🦚'),
+      MapEntry(['نلکا', 'nalka', 'tap'], '🚰'),
+      MapEntry(['ہاتھی', 'haathi', 'elephant'], '🐘'),
+      MapEntry(['چائے', 'chaye', 'tea'], '☕'),
+      MapEntry(['چابی', 'key', 'chabi'], '🔑'),
+      MapEntry(['گھر', 'home', 'house', 'ghar'], '🏠'),
+      MapEntry(['مچھلی', 'fish', 'machli'], '🐟'),
+      MapEntry(['ستارہ', 'star', 'sitara'], '⭐'),
+      MapEntry(['پھول', 'flower', 'phool'], '🌸'),
+      MapEntry(['پانی', 'water', 'paani'], '💧'),
+      MapEntry(['گیند', 'ball', 'gaind'], '⚽'),
+      MapEntry(['کار', 'car', 'gaari'], '🚗'),
+      MapEntry(['بس', 'bus'], '🚌'),
+      MapEntry(['جگنو', 'jugnoo'], '✨'),
+    ];
+
+    for (final rule in rules) {
+      for (final key in rule.key) {
+        final kLower = key.toLowerCase();
+        final kNorm = _normalizeUrduCompare(key);
+        if (lower.contains(kLower) ||
+            (kNorm.isNotEmpty && norm.contains(kNorm))) {
+          return rule.value;
+        }
+      }
+    }
+    return fallback;
+  }
+
+  String _wordDedupKey(WordModel item) {
+    final c = item.cardChar.trim();
+    final w = _normalizeUrduCompare(item.titleUrdu);
+    if (c.isNotEmpty && w.isNotEmpty) return '$c|$w';
+    if (w.isNotEmpty) return w;
+    return item.id.trim();
+  }
+
+  List<WordModel> _mergeWordsWithoutDuplicates(
+    List<WordModel> baseItems,
+    List<WordModel> adminItems,
+  ) {
+    final result = List<WordModel>.from(baseItems);
+    final indexByKey = <String, int>{};
+
+    for (int i = 0; i < result.length; i++) {
+      indexByKey[_wordDedupKey(result[i])] = i;
+    }
+
+    for (final item in adminItems) {
+      final key = _wordDedupKey(item);
+      final existingIdx = indexByKey[key];
+      if (existingIdx != null && existingIdx >= 0) {
+        final prev = result[existingIdx];
+        result[existingIdx] = WordModel(
+          id: prev.id,
+          titleUrdu: item.titleUrdu.isNotEmpty ? item.titleUrdu : prev.titleUrdu,
+          titleEng: item.titleEng.isNotEmpty ? item.titleEng : prev.titleEng,
+          subtitle: item.subtitle.isNotEmpty ? item.subtitle : prev.subtitle,
+          letterInfo:
+              item.letterInfo.isNotEmpty ? item.letterInfo : prev.letterInfo,
+          cardChar: item.cardChar.isNotEmpty ? item.cardChar : prev.cardChar,
+          torrLetters:
+              item.torrLetters.isNotEmpty ? item.torrLetters : prev.torrLetters,
+          emoji: item.emoji.isNotEmpty ? item.emoji : prev.emoji,
+          pastelBg: prev.pastelBg,
+          pastelFg: prev.pastelFg,
+        );
+      } else {
+        indexByKey[key] = result.length;
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  List<WordModel> get activeDataset => currentGrade == 'pg'
+      ? _mergeWordsWithoutDuplicates(pgWords, _adminPgWords)
+      : _mergeWordsWithoutDuplicates(kgWords, _adminKgWords);
 
   @override
   void initState() {
     super.initState();
+    childAllowedGrade =
+        _resolveWordExplorerGrade(widget.childAge, widget.childClass);
+    currentGrade = childAllowedGrade;
     _initTts();
+    _syncAdminWords();
+  }
+
+  Future<void> _syncAdminWords() async {
+    try {
+      final syncService = AdminContentScan.instance;
+
+      final pgItems = await syncService.fetchFilteredQuizItems(
+        moduleId: 'urdu_haroof',
+        ageGroup: '3-4',
+        strictSubModule: false,
+        strictItemType: false,
+      );
+      final kgItems = await syncService.fetchFilteredQuizItems(
+        moduleId: 'urdu_haroof',
+        ageGroup: '4-5',
+        strictSubModule: false,
+        strictItemType: false,
+      );
+
+      final pgLessons = pgItems.where((e) => e.itemType == 'lesson').toList();
+      final kgLessons = kgItems.where((e) => e.itemType == 'lesson').toList();
+
+      if (!mounted) return;
+      setState(() {
+        // Direct replacement so deleted admin items are removed immediately
+        _adminPgWords = _parseAdminWords(
+          pgLessons,
+          prefix: 'adm-wp',
+          paletteOffset: 0,
+        );
+        _adminKgWords = _parseAdminWords(
+          kgLessons,
+          prefix: 'adm-wk',
+          paletteOffset: 2,
+        );
+        if (selectedIndex >= activeDataset.length) {
+          selectedIndex = 0;
+        }
+      });
+    } catch (e) {
+      debugPrint('WordExplorer admin sync error: $e');
+    }
+  }
+
+  List<WordModel> _parseAdminWords(
+    List<AdminSyncedItem> rawItems, {
+    required String prefix,
+    required int paletteOffset,
+  }) {
+    final result = <WordModel>[];
+    for (int i = 0; i < rawItems.length; i++) {
+      final item = rawItems[i];
+      String char = item.arabic.trim();
+      String word = item.titleUr.trim();
+
+      final combinedSource =
+          item.questionUr.isNotEmpty ? item.questionUr : item.questionEn;
+      if (char.isEmpty && combinedSource.contains('سے')) {
+        final parts = combinedSource.split('سے');
+        char = parts.first.trim();
+        if (word.isEmpty && parts.length > 1) {
+          word = parts.sublist(1).join('سے').trim();
+        }
+      }
+      if (word.isEmpty && item.correctAnswer.isNotEmpty) {
+        word = item.correctAnswer.trim();
+      }
+      if (word.isEmpty && combinedSource.isNotEmpty) {
+        word = combinedSource.trim();
+      }
+      if (word.isEmpty) continue;
+
+      final cleanWord = word.replaceAll(RegExp(r'\s+'), '');
+      final torr = cleanWord.runes.map((r) => String.fromCharCode(r)).toList();
+      if (char.isEmpty && torr.isNotEmpty) {
+        char = torr.first;
+      }
+
+      final palette =
+          _pastelPalette[(i + paletteOffset) % _pastelPalette.length];
+
+      final emojiSource = [
+        item.correctAnswer,
+        word,
+        item.titleUr,
+        item.titleEn,
+        item.questionUr,
+        item.questionEn,
+      ].where((s) => s.trim().isNotEmpty).join(' ');
+
+      final inferredEmoji = _inferEmojiFromText(emojiSource, fallback: '✨');
+      final pron = letterPronounciation[char] ?? char;
+
+      result.add(
+        WordModel(
+          id: item.id.isNotEmpty ? item.id : '$prefix-$i',
+          titleUrdu: word,
+          titleEng: item.titleEn.isNotEmpty ? item.titleEn : 'Word',
+          subtitle: item.questionEn.isNotEmpty ? item.questionEn : 'Admin Content',
+          letterInfo: 'حرف $char ($pron)',
+          cardChar: char.isEmpty ? 'ا' : char,
+          torrLetters: torr.isEmpty ? [char] : torr,
+          emoji: inferredEmoji,
+          pastelBg: palette[0],
+          pastelFg: palette[1],
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<void> _recordWordProgress(WordModel word, int idx) async {
+    if (currentGrade != childAllowedGrade) return;
+    final String key = '${currentGrade}_${word.id}_$idx';
+    if (_viewedProgressKeys.contains(key)) return;
+    _viewedProgressKeys.add(key);
+
+    try {
+      await db_helper.DatabaseHelper.instance.database;
+      final int childId = await _resolveWordExplorerChildId(widget.childId);
+      final bool isPg = currentGrade == 'pg';
+      final String moduleKey = isPg ? 'word_explorer_pg' : 'word_explorer_kg';
+
+      await db_helper.DatabaseHelper.instance.saveChildProgress(
+        childId: childId,
+        moduleName: moduleKey,
+        subjectKey: 'urdu_haroof',
+        starsEarned: 0,
+        completedLessons: 1,
+        totalLessons: activeDataset.length,
+        minutesSpent: 1,
+      );
+
+      unawaited(
+        AdminContentScan.instance.recordProgressAndSync(
+          childId: childId,
+          childName: 'Child #$childId',
+          ageGroup: isPg ? '3-4' : '4-5',
+          moduleId: 'urdu_haroof',
+          itemId: word.id,
+          stars: 0,
+          subjectKey: 'urdu_haroof',
+          subModule: moduleKey,
+          itemType: 'lesson',
+          completedLessonsDelta: 1,
+        ),
+      );
+    } catch (e) {
+      debugPrint('WordExplorer progress save error: $e');
+    }
   }
 
   Future<void> _initTts() async {
@@ -545,17 +508,19 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
 
   void _triggerSpotlightPhonics(WordModel word) {
     _speakText("${word.letterInfo} سے ${word.titleUrdu}");
+    unawaited(_recordWordProgress(word, selectedIndex));
   }
 
   void _speakIndividualLetter(String letter) {
-    String speakName = letterPronounciation[letter] ?? letter;
+    final String speakName = letterPronounciation[letter] ?? letter;
     _speakText(speakName);
   }
 
   @override
   Widget build(BuildContext context) {
     final dataset = activeDataset;
-    final activeWord = dataset[selectedIndex.clamp(0, dataset.length - 1)];
+    final safeIdx = selectedIndex.clamp(0, dataset.length - 1);
+    final activeWord = dataset[safeIdx];
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -612,7 +577,6 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
                             ),
                           ],
                         ),
-                        // Star counter removed completely as requested
                         const SizedBox(width: 42),
                       ],
                     ),
@@ -713,13 +677,14 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
                       separatorBuilder: (context, idx) => const SizedBox(width: 8),
                       itemBuilder: (context, idx) {
                         final word = dataset[idx];
-                        bool isSelected = selectedIndex == idx;
+                        bool isSelected = safeIdx == idx;
 
                         return InkWell(
                           onTap: () {
                             setState(() {
                               selectedIndex = idx;
                             });
+                            unawaited(_recordWordProgress(word, idx));
                           },
                           child: Container(
                             width: 75,
@@ -899,20 +864,22 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
                             ),
                             onPressed: () {
+                              final nextIdx = (safeIdx + 1) % dataset.length;
                               setState(() {
-                                selectedIndex = (selectedIndex + 1) % dataset.length;
+                                selectedIndex = nextIdx;
                               });
+                              unawaited(_recordWordProgress(dataset[nextIdx], nextIdx));
                             },
                             child: Text(
-                              selectedIndex == dataset.length - 1 ? 'شروع سے شروع کریں ⟳' : '← اگلا لفظ (Next Word)',
+                              safeIdx == dataset.length - 1 ? 'شروع سے شروع کریں ⟳' : '← اگلا لفظ (Next Word)',
                               style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ),
                       ),
-                      
+
                       // Previous Word Button (Placed on Right with Right Arrow →)
-                      if (selectedIndex > 0) ...[
+                      if (safeIdx > 0) ...[
                         const SizedBox(width: 10),
                         Expanded(
                           flex: 1,
@@ -927,7 +894,7 @@ class _WordExplorerScreenState extends State<WordExplorerScreen> {
                               ),
                               onPressed: () {
                                 setState(() {
-                                  selectedIndex--;
+                                  selectedIndex = safeIdx - 1;
                                 });
                               },
                               child: const Text(

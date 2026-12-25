@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 void main() {
   runApp(const WonderKidsKindergartenApp());
@@ -34,7 +35,7 @@ class PaletteItem {
   final Color cardBgColor;
   final Color cardBorderColor;
 
-  PaletteItem({
+  const PaletteItem({
     required this.nameEn,
     required this.nameUr,
     required this.hintEn,
@@ -62,12 +63,18 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
   int totalStars = 0;
   final Set<String> _exploredItemKeys = <String>{};
 
+  List<PaletteItem> _adminKgColors = [];
+  List<PaletteItem> _adminKgShapes = [];
+  List<MonsterQuest> _adminKgQuests = [];
+
   String currentWordEn = "Kindergarten";
   String currentWordUr = "کنڈرگارٹن";
-  String currentHintEn = "Welcome to Kindergarten! Ready for tricky shapes & puzzle building?";
-  String currentHintUr = "کنڈرگارٹن میں خوش آمدید! پزلز اور اشکال حل کرنے کے لیے تیار ہیں؟";
+  String currentHintEn =
+      "Welcome to Kindergarten! Ready for tricky shapes & puzzle building?";
+  String currentHintUr =
+      "کنڈرگارٹن میں خوش آمدید! پزلز اور اشکال حل کرنے کے لیے تیار ہیں؟";
 
-  final List<PaletteItem> kgColors = [
+  final List<PaletteItem> kgColors = const [
     PaletteItem(
       nameEn: 'Purple',
       nameUr: 'جامنی',
@@ -76,8 +83,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🍇',
       descriptionEn: 'Royal Grapes',
       descriptionUr: 'شاہی انگور',
-      cardBgColor: const Color(0xFFF3E5F5),
-      cardBorderColor: const Color(0xFFCE93D8),
+      cardBgColor: Color(0xFFF3E5F5),
+      cardBorderColor: Color(0xFFCE93D8),
     ),
     PaletteItem(
       nameEn: 'Brown',
@@ -87,8 +94,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🧸',
       descriptionEn: 'Teddy Bear Fur',
       descriptionUr: 'بھالو کا رنگ',
-      cardBgColor: const Color(0xFFEFEBE9),
-      cardBorderColor: const Color(0xFFBCAAA4),
+      cardBgColor: Color(0xFFEFEBE9),
+      cardBorderColor: Color(0xFFBCAAA4),
     ),
     PaletteItem(
       nameEn: 'Black',
@@ -98,8 +105,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🐧',
       descriptionEn: 'Night Penguin',
       descriptionUr: 'رات کی رنگت',
-      cardBgColor: const Color(0xFFECEFF1),
-      cardBorderColor: const Color(0xFFB0BEC5),
+      cardBgColor: Color(0xFFECEFF1),
+      cardBorderColor: Color(0xFFB0BEC5),
     ),
     PaletteItem(
       nameEn: 'White',
@@ -109,8 +116,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '☁️',
       descriptionEn: 'Fluffy Cloud',
       descriptionUr: 'نرم بادل',
-      cardBgColor: const Color(0xFFFAFAFA),
-      cardBorderColor: const Color(0xFFE0E0E0),
+      cardBgColor: Color(0xFFFAFAFA),
+      cardBorderColor: Color(0xFFE0E0E0),
     ),
     PaletteItem(
       nameEn: 'Gray',
@@ -120,8 +127,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🐘',
       descriptionEn: 'Kind Elephant',
       descriptionUr: 'ہاتھی کی رنگت',
-      cardBgColor: const Color(0xFFECEFF1),
-      cardBorderColor: const Color(0xFFB0BEC5),
+      cardBgColor: Color(0xFFECEFF1),
+      cardBorderColor: Color(0xFFB0BEC5),
     ),
     PaletteItem(
       nameEn: 'Gold',
@@ -131,12 +138,12 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🏆',
       descriptionEn: 'Shining Trophy',
       descriptionUr: 'چمکتی ٹرافی',
-      cardBgColor: const Color(0xFFFFF8E1),
-      cardBorderColor: const Color(0xFFFFE082),
+      cardBgColor: Color(0xFFFFF8E1),
+      cardBorderColor: Color(0xFFFFE082),
     ),
   ];
 
-  final List<PaletteItem> kgShapes = [
+  final List<PaletteItem> kgShapes = const [
     PaletteItem(
       nameEn: 'Oval',
       nameUr: 'بیضوی',
@@ -145,8 +152,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🥚',
       descriptionEn: 'Egg Shape',
       descriptionUr: 'انڈے کی شکل',
-      cardBgColor: const Color(0xFFE1F5FE),
-      cardBorderColor: const Color(0xFF81D4FA),
+      cardBgColor: Color(0xFFE1F5FE),
+      cardBorderColor: Color(0xFF81D4FA),
     ),
     PaletteItem(
       nameEn: 'Diamond',
@@ -156,8 +163,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🪁',
       descriptionEn: 'Flying Kite',
       descriptionUr: 'اڑتی پتنگ',
-      cardBgColor: const Color(0xFFFFF8E1),
-      cardBorderColor: const Color(0xFFFFE082),
+      cardBgColor: Color(0xFFFFF8E1),
+      cardBorderColor: Color(0xFFFFE082),
     ),
     PaletteItem(
       nameEn: 'Pentagon',
@@ -167,8 +174,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '⬟',
       descriptionEn: '5 Equal Sides',
       descriptionUr: '۵ برابر کونے',
-      cardBgColor: const Color(0xFFE8F5E9),
-      cardBorderColor: const Color(0xFFA5D6A7),
+      cardBgColor: Color(0xFFE8F5E9),
+      cardBorderColor: Color(0xFFA5D6A7),
     ),
     PaletteItem(
       nameEn: 'Hexagon',
@@ -178,8 +185,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '⬢',
       descriptionEn: '6 Honey Sides',
       descriptionUr: '۶ کونے',
-      cardBgColor: const Color(0xFFFFF3E0),
-      cardBorderColor: const Color(0xFFFFCC80),
+      cardBgColor: Color(0xFFFFF3E0),
+      cardBorderColor: Color(0xFFFFCC80),
     ),
     PaletteItem(
       nameEn: 'Crescent',
@@ -189,8 +196,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '🌙',
       descriptionEn: 'Moon Silhouette',
       descriptionUr: 'چاند کی شکل',
-      cardBgColor: const Color(0xFFE1F5FE),
-      cardBorderColor: const Color(0xFF81D4FA),
+      cardBgColor: Color(0xFFE1F5FE),
+      cardBorderColor: Color(0xFF81D4FA),
     ),
     PaletteItem(
       nameEn: 'Cross',
@@ -200,16 +207,107 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       iconEmoji: '➕',
       descriptionEn: 'Helper Plus',
       descriptionUr: 'جمع کا نشان',
-      cardBgColor: const Color(0xFFFFEBE9),
-      cardBorderColor: const Color(0xFFFFB4AB),
+      cardBgColor: Color(0xFFFFEBE9),
+      cardBorderColor: Color(0xFFFFB4AB),
     ),
   ];
+
+  List<PaletteItem> get _activeColors => [...kgColors, ..._adminKgColors];
+  List<PaletteItem> get _activeShapes => [...kgShapes, ..._adminKgShapes];
 
   @override
   void initState() {
     super.initState();
     _initTts();
     _loadInitialStars();
+    _syncAdminKgContent();
+  }
+
+  Future<void> _syncAdminKgContent() async {
+    try {
+      final allKgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'shapes_colors',
+        ageGroup: '4-5',
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _adminKgColors = _parsePalette(allKgItems, isShape: false);
+        _adminKgShapes = _parsePalette(allKgItems, isShape: true);
+        _adminKgQuests = _parseQuests(allKgItems);
+      });
+    } catch (e) {
+      debugPrint('KG Shapes/Colors admin sync error: $e');
+    }
+  }
+
+  List<PaletteItem> _parsePalette(
+    List<AdminSyncedItem> rawItems, {
+    required bool isShape,
+  }) {
+    final items = <PaletteItem>[];
+    for (final item in rawItems) {
+      if (item.ageGroup != '4-5') continue;
+      final sub = item.subModule.toLowerCase();
+      final text = '${item.questionEn} ${item.correctAnswer}'.toLowerCase();
+
+      final looksLikeShape = sub.contains('shape') ||
+          text.contains('circle') ||
+          text.contains('square') ||
+          text.contains('triangle') ||
+          text.contains('oval') ||
+          text.contains('diamond') ||
+          text.contains('pentagon') ||
+          text.contains('hexagon');
+
+      if (isShape != looksLikeShape && !sub.contains('main') && sub.isNotEmpty) {
+        continue;
+      }
+
+      final nameEn = item.correctAnswer.isNotEmpty
+          ? item.correctAnswer
+          : (item.titleEn.isNotEmpty ? item.titleEn : item.questionEn);
+      final nameUr = item.titleUr.isNotEmpty ? item.titleUr : item.questionUr;
+      if (nameEn.isEmpty && nameUr.isEmpty) continue;
+
+      items.add(
+        PaletteItem(
+          nameEn: nameEn.isEmpty ? nameUr : nameEn,
+          nameUr: nameUr.isEmpty ? nameEn : nameUr,
+          hintEn: item.questionEn.isNotEmpty ? item.questionEn : 'Admin KG item',
+          hintUr: item.questionUr.isNotEmpty ? item.questionUr : 'نیا آئٹم',
+          iconEmoji: isShape ? '🔷' : '🎨',
+          descriptionEn: item.itemType == 'lesson' ? 'KG Lesson' : 'KG Quiz',
+          descriptionUr: item.itemType == 'lesson' ? 'کنڈرگارٹن سبق' : 'کوئز',
+          cardBgColor: const Color(0xFFFFF8E1),
+          cardBorderColor: const Color(0xFFFFE082),
+        ),
+      );
+    }
+    return items;
+  }
+
+  List<MonsterQuest> _parseQuests(List<AdminSyncedItem> rawItems) {
+    final items = <MonsterQuest>[];
+    for (int i = 0; i < rawItems.length; i++) {
+      final item = rawItems[i];
+      if (item.ageGroup != '4-5' || item.itemType != 'quiz') continue;
+      final nameEn =
+          item.correctAnswer.isNotEmpty ? item.correctAnswer : item.questionEn;
+      final nameUr = item.questionUr.isNotEmpty ? item.questionUr : nameEn;
+      if (nameEn.isEmpty && nameUr.isEmpty) continue;
+
+      items.add(
+        MonsterQuest(
+          id: item.id.isNotEmpty ? item.id : 'kg_admin_$i',
+          nameEn: nameEn.isEmpty ? nameUr : nameEn,
+          nameUr: nameUr.isEmpty ? nameEn : nameUr,
+          emoji: '🔷',
+          color: const Color(0xFF006689),
+        ),
+      );
+    }
+    return items;
   }
 
   void _initTts() async {
@@ -258,15 +356,17 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
       await DatabaseHelper.instance.database;
       final int childId =
           await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
+      final int totalLessons = _activeColors.length + _activeShapes.length;
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
         moduleName: 'shapes_colors_$itemKey',
         subjectKey: 'shapes_and_colors',
         starsEarned: 1,
-        completedLessons: 1,
-        totalLessons: kgColors.length + kgShapes.length,
+        completedLessons: _exploredItemKeys.length,
+        totalLessons: totalLessons > 0 ? totalLessons : 1,
         minutesSpent: 1,
       );
+      await _loadInitialStars();
     } catch (e) {
       debugPrint("KG shapes/colors progress save error: $e");
     }
@@ -304,7 +404,10 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => FeedTheMonsterScreen(childId: widget.childId),
+        builder: (context) => FeedTheMonsterScreen(
+          childId: widget.childId,
+          extraQuests: _adminKgQuests,
+        ),
       ),
     );
     _loadInitialStars();
@@ -312,6 +415,10 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final activeColors = _activeColors;
+    final activeShapes = _activeShapes;
+    final int totalQuests = 6 + _adminKgQuests.length;
+
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
       body: Center(
@@ -341,9 +448,19 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                 decoration: const BoxDecoration(
                                   color: Colors.white,
                                   shape: BoxShape.circle,
-                                  boxShadow: [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 3), blurRadius: 0)],
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0xFFEAE8E2),
+                                      offset: Offset(0, 3),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
                                 ),
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 22),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Color(0xFF1B1C19),
+                                  size: 22,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -353,11 +470,24 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                               children: [
                                 const Text(
                                   'WONDERKIDS • 4–5 YRS',
-                                  style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF845400), letterSpacing: 1),
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF845400),
+                                    letterSpacing: 1,
+                                  ),
                                 ),
                                 Text(
-                                  isUrduLanguage ? 'اشکال اور رنگ 🎨' : 'Shapes & Colors 🎨',
-                                  style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                                  isUrduLanguage
+                                      ? 'اشکال اور رنگ 🎨'
+                                      : 'Shapes & Colors 🎨',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1B1C19),
+                                  ),
                                 ),
                               ],
                             ),
@@ -366,35 +496,92 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFFDDB6),
                                 borderRadius: BorderRadius.circular(20),
-                                boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 2), blurRadius: 0)],
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0xFFFFB958),
+                                    offset: Offset(0, 2),
+                                    blurRadius: 0,
+                                  ),
+                                ],
                               ),
                               child: Row(
                                 children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 13)),
+                                  const Text(
+                                    '⭐',
+                                    style: TextStyle(fontSize: 13),
+                                  ),
                                   const SizedBox(width: 4),
-                                  Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2A1800))),
+                                  Text(
+                                    '$totalStars',
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: Color(0xFF2A1800),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
                             InkWell(
-                              onTap: () => setState(() => isUrduLanguage = !isUrduLanguage),
+                              onTap: () => setState(
+                                () => isUrduLanguage = !isUrduLanguage,
+                              ),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFF0EEE8),
                                   borderRadius: BorderRadius.circular(16),
-                                  boxShadow: const [BoxShadow(color: Color(0xFFE4E2DD), offset: Offset(0, 2), blurRadius: 0)],
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0xFFE4E2DD),
+                                      offset: Offset(0, 2),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
                                 ),
                                 child: Row(
                                   children: [
-                                    Text('ENG', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.w800, color: !isUrduLanguage ? const Color(0xFF006689) : const Color(0xFF6E7980))),
-                                    const Text(' | ', style: TextStyle(color: Color(0xFFBDC8D0), fontSize: 11)),
-                                    Text('اردو', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.w800, color: isUrduLanguage ? const Color(0xFF006689) : const Color(0xFF6E7980))),
+                                    Text(
+                                      'ENG',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: !isUrduLanguage
+                                            ? const Color(0xFF006689)
+                                            : const Color(0xFF6E7980),
+                                      ),
+                                    ),
+                                    const Text(
+                                      ' | ',
+                                      style: TextStyle(
+                                        color: Color(0xFFBDC8D0),
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    Text(
+                                      'اردو',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: isUrduLanguage
+                                            ? const Color(0xFF006689)
+                                            : const Color(0xFF6E7980),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -414,11 +601,20 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                 children: [
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 12,
+                      horizontal: 16,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 3), blurRadius: 0)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0xFFEAE8E2),
+                          offset: Offset(0, 3),
+                          blurRadius: 0,
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -426,20 +622,32 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                         const Text('🎒', style: TextStyle(fontSize: 18)),
                         const SizedBox(width: 8),
                         Text(
-                          isUrduLanguage ? 'کنڈرگارٹن (عمر ۴–۵ سال • پزلز)' : 'Kindergarten (Ages 4–5 • Puzzles)',
-                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                          isUrduLanguage
+                              ? 'کنڈرگارٹن (عمر ۴–۵ سال • پزلز)'
+                              : 'Kindergarten (Ages 4–5 • Puzzles)',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF006689),
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0x102A1800), offset: Offset(0, 6), blurRadius: 16)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x102A1800),
+                          offset: Offset(0, 6),
+                          blurRadius: 16,
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -452,10 +660,15 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFFF0EE),
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: const Color(0xFFFFCC80)),
+                                border: Border.all(
+                                  color: const Color(0xFFFFCC80),
+                                ),
                               ),
                               alignment: Alignment.center,
-                              child: const Text('🎨', style: TextStyle(fontSize: 32)),
+                              child: const Text(
+                                '🎨',
+                                style: TextStyle(fontSize: 32),
+                              ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -463,18 +676,31 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       const Text(
                                         'Pip the Paintbrush 🎨',
-                                        style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                                        style: TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF006689),
+                                        ),
                                       ),
                                       InkWell(
                                         onTap: _speakCurrentVoice,
                                         child: Container(
                                           padding: const EdgeInsets.all(6),
-                                          decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
-                                          child: const Icon(Icons.replay, size: 16, color: Color(0xFF3E484F)),
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFFF0EEE8),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.replay,
+                                            size: 16,
+                                            color: Color(0xFF3E484F),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -490,7 +716,12 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                       isUrduLanguage
                                           ? '$currentWordUr - $currentHintUr'
                                           : '$currentWordEn - $currentHintEn',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF1B1C19),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -506,10 +737,20 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                           children: [
                             Row(
                               children: [
-                                const Text('🔊 ', style: TextStyle(fontSize: 12)),
+                                const Text(
+                                  '🔊 ',
+                                  style: TextStyle(fontSize: 12),
+                                ),
                                 Text(
-                                  isUrduLanguage ? 'تلفظ: انگریزی اور اردو' : 'Pronunciation: English & اردو',
-                                  style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+                                  isUrduLanguage
+                                      ? 'تلفظ: انگریزی اور اردو'
+                                      : 'Pronunciation: English & اردو',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF3E484F),
+                                  ),
                                 ),
                               ],
                             ),
@@ -517,14 +758,28 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFFFFAA1D),
                                 elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
                               ),
                               onPressed: _speakCurrentVoice,
-                              icon: const Icon(Icons.volume_up, size: 16, color: Color(0xFF6A4300)),
+                              icon: const Icon(
+                                Icons.volume_up,
+                                size: 16,
+                                color: Color(0xFF6A4300),
+                              ),
                               label: Text(
                                 isUrduLanguage ? 'بولو!' : 'SPEAK!',
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF6A4300)),
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF6A4300),
+                                ),
                               ),
                             ),
                           ],
@@ -533,38 +788,55 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         isUrduLanguage ? '🎨 جدید رنگ' : '🎨 Advanced Colors',
-                        style: const TextStyle(fontFamily: 'Rubik', fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                        style: const TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF006689),
+                        ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: const Color(0xFFFFDDB6), borderRadius: BorderRadius.circular(14)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFDDB6),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                         child: Text(
-                          isUrduLanguage ? 'مرحلہ ۲' : 'Stage 2',
-                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF845400)),
+                          isUrduLanguage
+                              ? '${activeColors.length} رنگ'
+                              : '${activeColors.length} Colors',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF845400),
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
                       childAspectRatio: 1.25,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
                     ),
-                    itemCount: kgColors.length,
+                    itemCount: activeColors.length,
                     itemBuilder: (context, index) {
-                      final item = kgColors[index];
+                      final item = activeColors[index];
                       return InkWell(
                         onTap: () => _announceItem(item, 'color'),
                         child: Container(
@@ -572,7 +844,10 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                           decoration: BoxDecoration(
                             color: item.cardBgColor,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: item.cardBorderColor, width: 1.5),
+                            border: Border.all(
+                              color: item.cardBorderColor,
+                              width: 1.5,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: item.cardBorderColor.withOpacity(0.4),
@@ -586,7 +861,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Container(
                                     width: 48,
@@ -595,16 +871,29 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                       color: Colors.white,
                                       shape: BoxShape.circle,
                                       boxShadow: [
-                                        BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 4),
+                                        BoxShadow(
+                                          color: Colors.black.withOpacity(0.06),
+                                          blurRadius: 4,
+                                        ),
                                       ],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Text(item.iconEmoji, style: const TextStyle(fontSize: 30)),
+                                    child: Text(
+                                      item.iconEmoji,
+                                      style: const TextStyle(fontSize: 30),
+                                    ),
                                   ),
                                   Container(
                                     padding: const EdgeInsets.all(6),
-                                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                                    child: const Icon(Icons.volume_up, size: 16, color: Color(0xFF006689)),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.volume_up,
+                                      size: 16,
+                                      color: Color(0xFF006689),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -612,13 +901,40 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(item.nameEn, style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                                      Text(item.nameUr, style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                      Text(
+                                        item.nameEn,
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1B1C19),
+                                        ),
+                                      ),
+                                      Text(
+                                        item.nameUr,
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF006689),
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                  Text(isUrduLanguage ? item.descriptionUr : item.descriptionEn, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF5E6870))),
+                                  Text(
+                                    isUrduLanguage
+                                        ? item.descriptionUr
+                                        : item.descriptionEn,
+                                    style: const TextStyle(
+                                      fontFamily: 'Nunito Sans',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF5E6870),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ],
@@ -628,38 +944,55 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         isUrduLanguage ? '🔷 جدید اشکال' : '🔷 Advanced Shapes',
-                        style: const TextStyle(fontFamily: 'Rubik', fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                        style: const TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF006689),
+                        ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(color: const Color(0xFF73FDA3).withOpacity(0.5), borderRadius: BorderRadius.circular(14)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF73FDA3).withOpacity(0.5),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                         child: Text(
-                          isUrduLanguage ? 'جیومیٹری پلے' : 'Geometry Play',
-                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF004422)),
+                          isUrduLanguage
+                              ? '${activeShapes.length} اشکال'
+                              : '${activeShapes.length} Shapes',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF004422),
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
                       childAspectRatio: 1.25,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
                     ),
-                    itemCount: kgShapes.length,
+                    itemCount: activeShapes.length,
                     itemBuilder: (context, index) {
-                      final item = kgShapes[index];
+                      final item = activeShapes[index];
                       return InkWell(
                         onTap: () => _announceItem(item, 'shape'),
                         child: Container(
@@ -667,7 +1000,10 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                           decoration: BoxDecoration(
                             color: item.cardBgColor,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: item.cardBorderColor, width: 1.5),
+                            border: Border.all(
+                              color: item.cardBorderColor,
+                              width: 1.5,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: item.cardBorderColor.withOpacity(0.4),
@@ -681,7 +1017,8 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Container(
                                     width: 48,
@@ -690,16 +1027,29 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                       color: Colors.white,
                                       shape: BoxShape.circle,
                                       boxShadow: [
-                                        BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 4),
+                                        BoxShadow(
+                                          color: Colors.black.withOpacity(0.06),
+                                          blurRadius: 4,
+                                        ),
                                       ],
                                     ),
                                     alignment: Alignment.center,
-                                    child: Text(item.iconEmoji, style: const TextStyle(fontSize: 30)),
+                                    child: Text(
+                                      item.iconEmoji,
+                                      style: const TextStyle(fontSize: 30),
+                                    ),
                                   ),
                                   Container(
                                     padding: const EdgeInsets.all(6),
-                                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                                    child: const Icon(Icons.volume_up, size: 16, color: Color(0xFF006689)),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.volume_up,
+                                      size: 16,
+                                      color: Color(0xFF006689),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -707,13 +1057,40 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(item.nameEn, style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                                      Text(item.nameUr, style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                      Text(
+                                        item.nameEn,
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1B1C19),
+                                        ),
+                                      ),
+                                      Text(
+                                        item.nameUr,
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF006689),
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                  Text(isUrduLanguage ? item.descriptionUr : item.descriptionEn, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF5E6870))),
+                                  Text(
+                                    isUrduLanguage
+                                        ? item.descriptionUr
+                                        : item.descriptionEn,
+                                    style: const TextStyle(
+                                      fontFamily: 'Nunito Sans',
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF5E6870),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ],
@@ -723,7 +1100,6 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
-
                   GestureDetector(
                     onTap: _openFeedMonster,
                     child: Container(
@@ -731,7 +1107,13 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
-                        boxShadow: const [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 6), blurRadius: 0)],
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0xFFEAE8E2),
+                            offset: Offset(0, 6),
+                            blurRadius: 0,
+                          ),
+                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,34 +1122,90 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(color: const Color(0xFF73FDA3).withOpacity(0.5), borderRadius: BorderRadius.circular(12)),
-                                child: const Text('Puzzle Builder • 6 Quests', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF004422))),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF73FDA3).withOpacity(0.5),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  'Puzzle Builder • $totalQuests Quests',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF004422),
+                                  ),
+                                ),
                               ),
-                              const Text('⭐ +5 Stars', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
+                              const Text(
+                                '⭐ +5 Stars',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF845400),
+                                ),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            isUrduLanguage ? '🧩 فیڈ دی مانسٹر کوئز!' : '🧩 Feed The Monster Quiz!',
-                            style: const TextStyle(fontFamily: 'Rubik', fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                            isUrduLanguage
+                                ? '🧩 فیڈ دی مانسٹر کوئز!'
+                                : '🧩 Feed The Monster Quiz!',
+                            style: const TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1B1C19),
+                            ),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            isUrduLanguage ? 'گرامبل کو صحیح شکل کھلائیں اور ستارے حاصل کریں!' : 'Feed Grumble the right shape and earn shiny stars!',
-                            style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
+                            isUrduLanguage
+                                ? 'گرامبل کو صحیح شکل کھلائیں اور ستارے حاصل کریں!'
+                                : 'Feed Grumble the right shape and earn shiny stars!',
+                            style: const TextStyle(
+                              fontFamily: 'Nunito Sans',
+                              fontSize: 12,
+                              color: Color(0xFF3E484F),
+                            ),
                           ),
                           const SizedBox(height: 12),
                           Container(
                             padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(color: const Color(0xFFF5F3EE), borderRadius: BorderRadius.circular(18)),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF5F3EE),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: const [
-                                Text('⬟', style: TextStyle(fontSize: 22, color: Color(0xFF6E7980))),
+                                Text(
+                                  '⬟',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    color: Color(0xFF6E7980),
+                                  ),
+                                ),
                                 Text('🔷', style: TextStyle(fontSize: 26)),
-                                Text('🌙', style: TextStyle(fontSize: 22, color: Color(0xFF6E7980))),
-                                Text('⬢', style: TextStyle(fontSize: 22, color: Color(0xFF006D39))),
+                                Text(
+                                  '🌙',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    color: Color(0xFF6E7980),
+                                  ),
+                                ),
+                                Text(
+                                  '⬢',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    color: Color(0xFF006D39),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -779,18 +1217,31 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF006D39),
                                 elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
                               ),
                               onPressed: _openFeedMonster,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    isUrduLanguage ? 'مانسٹر کوئز شروع کریں' : 'START MONSTER QUIZ',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
+                                    isUrduLanguage
+                                        ? 'مانسٹر کوئز شروع کریں'
+                                        : 'START MONSTER QUIZ',
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                   const SizedBox(width: 6),
-                                  const Icon(Icons.extension, color: Colors.white, size: 18),
+                                  const Icon(
+                                    Icons.extension,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
                                 ],
                               ),
                             ),
@@ -806,7 +1257,15 @@ class _ShapesAndColorsKgScreenState extends State<ShapesAndColorsKgScreen> {
                       children: const [
                         Text('💖', style: TextStyle(fontSize: 12)),
                         SizedBox(width: 4),
-                        Text('WonderKids Early Explorers • Child Safe • Ad-Free', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF6E7980))),
+                        Text(
+                          'WonderKids Early Explorers • Child Safe • Ad-Free',
+                          style: TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF6E7980),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -827,7 +1286,7 @@ class MonsterQuest {
   final String emoji;
   final Color color;
 
-  MonsterQuest({
+  const MonsterQuest({
     required this.id,
     required this.nameEn,
     required this.nameUr,
@@ -838,8 +1297,13 @@ class MonsterQuest {
 
 class FeedTheMonsterScreen extends StatefulWidget {
   final int? childId;
+  final List<MonsterQuest>? extraQuests;
 
-  const FeedTheMonsterScreen({Key? key, this.childId}) : super(key: key);
+  const FeedTheMonsterScreen({
+    Key? key,
+    this.childId,
+    this.extraQuests,
+  }) : super(key: key);
 
   @override
   State<FeedTheMonsterScreen> createState() => _FeedTheMonsterScreenState();
@@ -854,23 +1318,57 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
   String? droppedShapeId;
   final Set<String> _awardedQuests = <String>{};
 
-  final List<MonsterQuest> quests = [
-    MonsterQuest(id: 'red_circle', nameEn: 'Red Circle', nameUr: 'سرخ دائرہ', emoji: '🔴', color: const Color(0xFFBA1A1A)),
-    MonsterQuest(id: 'blue_square', nameEn: 'Blue Square', nameUr: 'نیلا مربع', emoji: '🟦', color: const Color(0xFF006689)),
-    MonsterQuest(id: 'yellow_star', nameEn: 'Yellow Star', nameUr: 'پیلا ستارہ', emoji: '⭐', color: const Color(0xFFFFB958)),
-    MonsterQuest(id: 'green_triangle', nameEn: 'Green Triangle', nameUr: 'سبز مثلث', emoji: '🔺', color: const Color(0xFF006D39)),
-    MonsterQuest(id: 'pink_heart', nameEn: 'Pink Heart', nameUr: 'گلابی دل', emoji: '💖', color: const Color(0xFFD81B60)),
-    MonsterQuest(id: 'purple_oval', nameEn: 'Purple Oval', nameUr: 'جامنی بیضوی', emoji: '🟣', color: const Color(0xFF7B1FA2)),
+  final List<MonsterQuest> _baseQuests = const [
+    MonsterQuest(
+      id: 'red_circle',
+      nameEn: 'Red Circle',
+      nameUr: 'سرخ دائرہ',
+      emoji: '🔴',
+      color: Color(0xFFBA1A1A),
+    ),
+    MonsterQuest(
+      id: 'blue_square',
+      nameEn: 'Blue Square',
+      nameUr: 'نیلا مربع',
+      emoji: '🟦',
+      color: Color(0xFF006689),
+    ),
+    MonsterQuest(
+      id: 'yellow_star',
+      nameEn: 'Yellow Star',
+      nameUr: 'پیلا ستارہ',
+      emoji: '⭐',
+      color: Color(0xFFFFB958),
+    ),
+    MonsterQuest(
+      id: 'green_triangle',
+      nameEn: 'Green Triangle',
+      nameUr: 'سبز مثلث',
+      emoji: '🔺',
+      color: Color(0xFF006D39),
+    ),
+    MonsterQuest(
+      id: 'pink_heart',
+      nameEn: 'Pink Heart',
+      nameUr: 'گلابی دل',
+      emoji: '💖',
+      color: Color(0xFFD81B60),
+    ),
+    MonsterQuest(
+      id: 'purple_oval',
+      nameEn: 'Purple Oval',
+      nameUr: 'جامنی بیضوی',
+      emoji: '🟣',
+      color: Color(0xFF7B1FA2),
+    ),
   ];
 
-  final List<MonsterQuest> allPoolShapes = [
-    MonsterQuest(id: 'red_circle', nameEn: 'Red Circle', nameUr: 'سرخ دائرہ', emoji: '🔴', color: const Color(0xFFBA1A1A)),
-    MonsterQuest(id: 'blue_square', nameEn: 'Blue Square', nameUr: 'نیلا مربع', emoji: '🟦', color: const Color(0xFF006689)),
-    MonsterQuest(id: 'yellow_star', nameEn: 'Yellow Star', nameUr: 'پیلا ستارہ', emoji: '⭐', color: const Color(0xFFFFB958)),
-    MonsterQuest(id: 'green_triangle', nameEn: 'Green Triangle', nameUr: 'سبز مثلث', emoji: '🔺', color: const Color(0xFF006D39)),
-    MonsterQuest(id: 'pink_heart', nameEn: 'Pink Heart', nameUr: 'گلابی دل', emoji: '💖', color: const Color(0xFFD81B60)),
-    MonsterQuest(id: 'purple_oval', nameEn: 'Purple Oval', nameUr: 'جامنی بیضوی', emoji: '🟣', color: const Color(0xFF7B1FA2)),
-  ];
+  List<MonsterQuest> get quests => [
+        ..._baseQuests,
+        if (widget.extraQuests != null) ...widget.extraQuests!,
+      ];
+
+  List<MonsterQuest> get allPoolShapes => quests;
 
   @override
   void initState() {
@@ -920,10 +1418,11 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
         moduleName: 'feed_monster_kg_$shapeId',
         subjectKey: 'shapes_and_colors',
         starsEarned: 5,
-        completedLessons: 1,
+        completedLessons: _awardedQuests.length,
         totalLessons: quests.length,
         minutesSpent: 1,
       );
+      await _loadInitialStars();
     } catch (e) {
       debugPrint("FeedTheMonster progress save error: $e");
     }
@@ -963,8 +1462,12 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
 
     _speakText(
       isCorrect
-          ? (isUrduLanguage ? "شاباش! ${current.nameUr} کھلا دیا!" : "Great Job! You fed the ${current.nameEn}!")
-          : (isUrduLanguage ? "دوبارہ کوشش کریں!" : "Try again! Grumble wants ${current.nameEn}"),
+          ? (isUrduLanguage
+              ? "شاباش! ${current.nameUr} کھلا دیا!"
+              : "Great Job! You fed the ${current.nameEn}!")
+          : (isUrduLanguage
+              ? "دوبارہ کوشش کریں!"
+              : "Try again! Grumble wants ${current.nameEn}"),
       isUrduLanguage,
     );
   }
@@ -995,8 +1498,12 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
     MonsterQuest currentQuest = quests[questIndex];
     List<MonsterQuest> currentDock = _getCurrentDockOptions();
     MonsterQuest? droppedItem = droppedShapeId != null
-        ? allPoolShapes.firstWhere((s) => s.id == droppedShapeId, orElse: () => currentQuest)
+        ? allPoolShapes.firstWhere(
+            (s) => s.id == droppedShapeId,
+            orElse: () => currentQuest,
+          )
         : null;
+    final int totalQuests = quests.length;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -1027,50 +1534,122 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                 decoration: const BoxDecoration(
                                   color: Colors.white,
                                   shape: BoxShape.circle,
-                                  boxShadow: [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 3), blurRadius: 0)],
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0xFFEAE8E2),
+                                      offset: Offset(0, 3),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
                                 ),
-                                child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 22),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Color(0xFF1B1C19),
+                                  size: 22,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             const Text(
                               'Feed The Monster',
-                              style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19)),
+                              style: TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1B1C19),
+                              ),
                             ),
                           ],
                         ),
                         Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFFDDB6),
                                 borderRadius: BorderRadius.circular(20),
-                                boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 2), blurRadius: 0)],
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0xFFFFB958),
+                                    offset: Offset(0, 2),
+                                    blurRadius: 0,
+                                  ),
+                                ],
                               ),
                               child: Row(
                                 children: [
-                                  const Text('⭐', style: TextStyle(fontSize: 13)),
+                                  const Text(
+                                    '⭐',
+                                    style: TextStyle(fontSize: 13),
+                                  ),
                                   const SizedBox(width: 4),
-                                  Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF2A1800))),
+                                  Text(
+                                    '$totalStars',
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: Color(0xFF2A1800),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
                             InkWell(
-                              onTap: () => setState(() => isUrduLanguage = !isUrduLanguage),
+                              onTap: () => setState(
+                                () => isUrduLanguage = !isUrduLanguage,
+                              ),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFF0EEE8),
                                   borderRadius: BorderRadius.circular(16),
-                                  boxShadow: const [BoxShadow(color: Color(0xFFE4E2DD), offset: Offset(0, 2), blurRadius: 0)],
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0xFFE4E2DD),
+                                      offset: Offset(0, 2),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
                                 ),
                                 child: Row(
                                   children: [
-                                    Text('ENG', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: !isUrduLanguage ? const Color(0xFF006689) : const Color(0xFF6E7980))),
-                                    const Text(' | ', style: TextStyle(color: Color(0xFFBDC8D0), fontSize: 11)),
-                                    Text('اردو', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: isUrduLanguage ? const Color(0xFF006689) : const Color(0xFF6E7980))),
+                                    Text(
+                                      'ENG',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: !isUrduLanguage
+                                            ? const Color(0xFF006689)
+                                            : const Color(0xFF6E7980),
+                                      ),
+                                    ),
+                                    const Text(
+                                      ' | ',
+                                      style: TextStyle(
+                                        color: Color(0xFFBDC8D0),
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    Text(
+                                      'اردو',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: isUrduLanguage
+                                            ? const Color(0xFF006689)
+                                            : const Color(0xFF6E7980),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1089,31 +1668,52 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF5F3EE),
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 2), blurRadius: 0)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0xFFEAE8E2),
+                          offset: Offset(0, 2),
+                          blurRadius: 0,
+                        ),
+                      ],
                     ),
                     child: Row(
                       children: [
                         const Text('🎒', style: TextStyle(fontSize: 16)),
                         const SizedBox(width: 8),
                         Text(
-                          isUrduLanguage ? 'کنڈرگارٹن موڈ (عمر ۴–۵) • زیرو ٹائمرز' : 'Kindergarten Mode (Ages 4–5) • Zero Timers',
-                          style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+                          isUrduLanguage
+                              ? 'کنڈرگارٹن موڈ (عمر ۴–۵) • زیرو ٹائمرز'
+                              : 'Kindergarten Mode (Ages 4–5) • Zero Timers',
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF3E484F),
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 14),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0x1040352C), offset: Offset(0, 6), blurRadius: 20)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1040352C),
+                          offset: Offset(0, 6),
+                          blurRadius: 20,
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -1128,48 +1728,86 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      isUrduLanguage ? 'گرامبل کا پیٹ' : 'Monster Belly Fullness',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                                      isUrduLanguage
+                                          ? 'گرامبل کا پیٹ'
+                                          : 'Monster Belly Fullness',
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF006689),
+                                      ),
                                     ),
                                     Text(
-                                      isUrduLanguage ? '${questIndex + 1} از ۶ ٹریٹس کھلائے' : '${questIndex + 1} of 6 Treats Fed',
-                                      style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
+                                      isUrduLanguage
+                                          ? '${questIndex + 1} از $totalQuests ٹریٹس کھلائے'
+                                          : '${questIndex + 1} of $totalQuests Treats Fed',
+                                      style: const TextStyle(
+                                        fontFamily: 'Nunito Sans',
+                                        fontSize: 12,
+                                        color: Color(0xFF3E484F),
+                                      ),
                                     ),
                                   ],
                                 ),
                               ],
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFFFDDB6),
                                 borderRadius: BorderRadius.circular(20),
                               ),
-                              child: Text('🌟 Quest ${questIndex + 1} of 6', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
+                              child: Text(
+                                '🌟 Quest ${questIndex + 1} of $totalQuests',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2A1800),
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
                         Container(
                           height: 28,
-                          decoration: BoxDecoration(color: const Color(0xFFF0EEE8), borderRadius: BorderRadius.circular(14)),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0EEE8),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(14),
                             child: Stack(
                               children: [
                                 FractionallySizedBox(
                                   alignment: Alignment.centerLeft,
-                                  widthFactor: (questIndex + 1) / 6,
+                                  widthFactor: (questIndex + 1) / totalQuests,
                                   child: Container(
                                     decoration: const BoxDecoration(
-                                      gradient: LinearGradient(colors: [Color(0xFF53DF8A), Color(0xFF24BC6B), Color(0xFFFFAA1D)]),
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Color(0xFF53DF8A),
+                                          Color(0xFF24BC6B),
+                                          Color(0xFFFFAA1D),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                                 Center(
                                   child: Text(
-                                    '${(((questIndex + 1) / 6) * 100).toInt()}%',
-                                    style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white),
+                                    '${(((questIndex + 1) / totalQuests) * 100).toInt()}%',
+                                    style: const TextStyle(
+                                      fontFamily: 'Rubik',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1180,7 +1818,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -1202,17 +1839,42 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                     borderRadius: BorderRadius.circular(24),
                                   ),
                                   alignment: Alignment.center,
-                                  child: const Text('🖌️', style: TextStyle(fontSize: 22)),
+                                  child: const Text(
+                                    '🖌️',
+                                    style: TextStyle(fontSize: 22),
+                                  ),
                                 ),
                                 const SizedBox(width: 10),
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Pip the Paintbrush', style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF001E2C))),
+                                    const Text(
+                                      'Pip the Paintbrush',
+                                      style: TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF001E2C),
+                                      ),
+                                    ),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                                      child: Text('${currentQuest.nameEn} ${currentQuest.emoji}', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${currentQuest.nameEn} ${currentQuest.emoji}',
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF006689),
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1222,30 +1884,60 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF006689),
                                 elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
                               ),
                               onPressed: _speakMonsterPrompt,
-                              icon: const Icon(Icons.volume_up, size: 18, color: Colors.white),
-                              label: const Text('HEAR VOICE', style: TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                              icon: const Icon(
+                                Icons.volume_up,
+                                size: 18,
+                                color: Colors.white,
+                              ),
+                              label: const Text(
+                                'HEAR VOICE',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 '"Feed me a ${currentQuest.nameEn}! ${currentQuest.emoji} Yummy!"',
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF006689),
+                                ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 '"مجھے ایک ${currentQuest.nameUr} کھلائیں! بڑا مزیدار!"',
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)),
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                ),
                                 textAlign: TextAlign.right,
                                 textDirection: TextDirection.rtl,
                               ),
@@ -1256,13 +1948,24 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFFF5F3EE), Colors.white, Color(0xFFF5F3EE)]),
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFFF5F3EE),
+                          Colors.white,
+                          Color(0xFFF5F3EE),
+                        ],
+                      ),
                       borderRadius: BorderRadius.circular(24),
-                      boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1440352C),
+                          offset: Offset(0, 8),
+                          blurRadius: 24,
+                        ),
+                      ],
                     ),
                     child: Column(
                       children: [
@@ -1288,9 +1991,16 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                               child: Container(
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: isHovered ? const Color(0xFF73FDA3) : const Color(0xFFEAE8E2),
+                                  color: isHovered
+                                      ? const Color(0xFF73FDA3)
+                                      : const Color(0xFFEAE8E2),
                                   borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: isHovered ? const Color(0xFF006D39) : Colors.transparent, width: 2),
+                                  border: Border.all(
+                                    color: isHovered
+                                        ? const Color(0xFF006D39)
+                                        : Colors.transparent,
+                                    width: 2,
+                                  ),
                                 ),
                                 child: Column(
                                   children: [
@@ -1298,23 +2008,41 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                         ? Container(
                                             width: 50,
                                             height: 50,
-                                            decoration: BoxDecoration(color: droppedItem.color, shape: BoxShape.circle),
+                                            decoration: BoxDecoration(
+                                              color: droppedItem.color,
+                                              shape: BoxShape.circle,
+                                            ),
                                             alignment: Alignment.center,
-                                            child: Text(droppedItem.emoji, style: const TextStyle(fontSize: 26)),
+                                            child: Text(
+                                              droppedItem.emoji,
+                                              style: const TextStyle(fontSize: 26),
+                                            ),
                                           )
                                         : Container(
                                             width: 64,
                                             height: 64,
-                                            decoration: const BoxDecoration(color: Color(0xFF30312D), shape: BoxShape.circle),
+                                            decoration: const BoxDecoration(
+                                              color: Color(0xFF30312D),
+                                              shape: BoxShape.circle,
+                                            ),
                                             alignment: Alignment.center,
-                                            child: const Icon(Icons.download, color: Colors.white, size: 28),
+                                            child: const Icon(
+                                              Icons.download,
+                                              color: Colors.white,
+                                              size: 28,
+                                            ),
                                           ),
                                     const SizedBox(height: 6),
                                     Text(
                                       droppedItem != null
                                           ? '🎉 DROPPED ${droppedItem.nameEn.toUpperCase()}!'
                                           : '👇 DROP OR TAP ${currentQuest.nameEn.toUpperCase()} HERE! 👄',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF006689)),
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF006689),
+                                      ),
                                       textAlign: TextAlign.center,
                                     ),
                                   ],
@@ -1327,17 +2055,25 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('🥣 Tummy Treats Dock (Drag or Tap)', style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                      const Text(
+                        '🥣 Tummy Treats Dock (Drag or Tap)',
+                        style: TextStyle(
+                          fontFamily: 'Rubik',
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF006689),
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       Row(
                         children: currentDock.map((displayItem) {
                           return Expanded(
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4.0),
                               child: Draggable<String>(
                                 data: displayItem.id,
                                 feedback: Material(
@@ -1345,9 +2081,15 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                   child: Container(
                                     width: 60,
                                     height: 60,
-                                    decoration: BoxDecoration(color: displayItem.color, shape: BoxShape.circle),
+                                    decoration: BoxDecoration(
+                                      color: displayItem.color,
+                                      shape: BoxShape.circle,
+                                    ),
                                     alignment: Alignment.center,
-                                    child: Text(displayItem.emoji, style: const TextStyle(fontSize: 30)),
+                                    child: Text(
+                                      displayItem.emoji,
+                                      style: const TextStyle(fontSize: 30),
+                                    ),
                                   ),
                                 ),
                                 childWhenDragging: Opacity(
@@ -1366,7 +2108,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-
                   if (isFedSuccess) ...[
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -1381,9 +2122,15 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                               Container(
                                 width: 48,
                                 height: 48,
-                                decoration: const BoxDecoration(color: Color(0xFF006D39), shape: BoxShape.circle),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF006D39),
+                                  shape: BoxShape.circle,
+                                ),
                                 alignment: Alignment.center,
-                                child: const Text('🎉', style: TextStyle(fontSize: 24)),
+                                child: const Text(
+                                  '🎉',
+                                  style: TextStyle(fontSize: 24),
+                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -1391,12 +2138,25 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      isUrduLanguage ? 'بہت خوب! گرامبل خوش ہو گیا! 👾' : 'Great Job! Grumble is Happy! 👾',
-                                      style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF00210D)),
+                                      isUrduLanguage
+                                          ? 'بہت خوب! گرامبل خوش ہو گیا! 👾'
+                                          : 'Great Job! Grumble is Happy! 👾',
+                                      style: const TextStyle(
+                                        fontFamily: 'Rubik',
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF00210D),
+                                      ),
                                     ),
                                     Text(
-                                      isUrduLanguage ? 'شاباش! آپ نے ${currentQuest.nameUr} کھلایا! +۵ ستارے!' : 'Super Job! You fed the ${currentQuest.nameEn}! +5 Stars!',
-                                      style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 12, color: Color(0xFF3E484F)),
+                                      isUrduLanguage
+                                          ? 'شاباش! آپ نے ${currentQuest.nameUr} کھلایا! +۵ ستارے!'
+                                          : 'Super Job! You fed the ${currentQuest.nameEn}! +5 Stars!',
+                                      style: const TextStyle(
+                                        fontFamily: 'Nunito Sans',
+                                        fontSize: 12,
+                                        color: Color(0xFF3E484F),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1411,12 +2171,21 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFFFFAA1D),
                                 elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(25),
+                                ),
                               ),
                               onPressed: _nextShapeQuest,
                               child: Text(
-                                isUrduLanguage ? 'اگلی شکل کھلائیں' : 'FEED NEXT SHAPE',
-                                style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF2A1800)),
+                                isUrduLanguage
+                                    ? 'اگلی شکل کھلائیں'
+                                    : 'FEED NEXT SHAPE',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2A1800),
+                                ),
                               ),
                             ),
                           ),
@@ -1444,7 +2213,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
             color: Color(0xFFE4E2DD),
             offset: Offset(0, 5),
             blurRadius: 0,
-          )
+          ),
         ],
       ),
       child: Column(
@@ -1469,13 +2238,34 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
           Container(
             width: 50,
             height: 50,
-            decoration: BoxDecoration(color: item.color.withOpacity(0.2), shape: BoxShape.circle),
+            decoration: BoxDecoration(
+              color: item.color.withOpacity(0.2),
+              shape: BoxShape.circle,
+            ),
             alignment: Alignment.center,
             child: Text(item.emoji, style: const TextStyle(fontSize: 24)),
           ),
           const SizedBox(height: 8),
-          Text(item.nameEn, style: TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: item.color), overflow: TextOverflow.ellipsis),
-          Text(item.nameUr, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3E484F)), overflow: TextOverflow.ellipsis),
+          Text(
+            item.nameEn,
+            style: TextStyle(
+              fontFamily: 'Rubik',
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: item.color,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            item.nameUr,
+            style: const TextStyle(
+              fontFamily: 'Nunito Sans',
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF3E484F),
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
         ],
       ),
     );

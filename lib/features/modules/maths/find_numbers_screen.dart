@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 void main() {
   runApp(const FindNumbersQuizApp());
@@ -46,6 +48,17 @@ String _resolveCountingModeFromAge(dynamic childAge, dynamic childClass) {
     return 'KG';
   }
   return 'PG';
+}
+
+String _normalizeQuizAgeGroup(dynamic rawAgeGroup, {required String fallbackMode}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackMode == 'KG' ? '4-5' : '3-4';
 }
 
 Future<int> _resolveCountingChildId(int? providedChildId) async {
@@ -127,7 +140,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   List<Widget> sparkleParticles = [];
 
-  final List<QuestionPG> pgQuestions = [
+  final List<QuestionPG> _basePgQuestions = [
     QuestionPG(
       target: 3,
       targetUrdu: '۳',
@@ -160,7 +173,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     ),
   ];
 
-  final List<QuestionKG> kgQuestions = [
+  final List<QuestionKG> _baseKgQuestions = [
     QuestionKG(
       sequence: ['5', '6', '?', '8'],
       missingIndex: 2,
@@ -203,6 +216,9 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     ),
   ];
 
+  late List<QuestionPG> pgQuestions;
+  late List<QuestionKG> kgQuestions;
+
   final List cardBadgeAccents = [
     {
       'bg': const Color(0xFFC2E8FF),
@@ -238,11 +254,14 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
   @override
   void initState() {
     super.initState();
+    pgQuestions = List<QuestionPG>.from(_basePgQuestions);
+    kgQuestions = List<QuestionKG>.from(_baseKgQuestions);
     childProfileMode =
         _resolveCountingModeFromAge(widget.childAge, widget.childClass);
     currentMode = childProfileMode;
     _loadInitialStars();
     _initTts();
+    _syncAdminQuizItems();
 
     _pipPulseController = AnimationController(
       vsync: this,
@@ -253,6 +272,129 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+  }
+
+  String _toUrduDigits(int n) {
+    const map = {
+      '0': '۰',
+      '1': '۱',
+      '2': '۲',
+      '3': '۳',
+      '4': '۴',
+      '5': '۵',
+      '6': '۶',
+      '7': '۷',
+      '8': '۸',
+      '9': '۹',
+    };
+    return n.toString().split('').map((c) => map[c] ?? c).join();
+  }
+
+  Future<void> _syncAdminQuizItems() async {
+    final modeSnapshot = currentMode;
+    final expectedAgeGroup = modeSnapshot == 'KG' ? '4-5' : '3-4';
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'math_numbers',
+        ageGroup: expectedAgeGroup,
+        subModule: 'find_numbers_quiz',
+        itemType: 'quiz',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        final itemType =
+            (item as dynamic).itemType?.toString().toLowerCase() ?? 'quiz';
+        if (itemType != 'quiz') return false;
+        try {
+          final itemAge = _normalizeQuizAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackMode: modeSnapshot,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      if (modeSnapshot == 'PG') {
+        if (filteredItems.isEmpty) {
+          setState(() {
+            pgQuestions = List<QuestionPG>.from(_basePgQuestions);
+            maxRounds = pgQuestions.length;
+          });
+          return;
+        }
+
+        final syncedPg = filteredItems.map((adminItem) {
+          final target = int.tryParse(adminItem.correctAnswer.trim()) ?? 3;
+          final opts = adminItem.options
+              .map((o) => int.tryParse(o.trim()))
+              .whereType<int>()
+              .toList();
+          final finalOpts = opts.length >= 4
+              ? opts.take(4).toList()
+              : [target, (target + 2) % 10 + 1, (target + 4) % 10 + 1, (target + 6) % 10 + 1];
+          return QuestionPG(
+            target: target,
+            targetUrdu: _toUrduDigits(target),
+            options: finalOpts,
+            optionsUrdu: finalOpts.map(_toUrduDigits).toList(),
+          );
+        }).toList();
+
+        setState(() {
+          pgQuestions = [...syncedPg, ..._basePgQuestions];
+          maxRounds = pgQuestions.length;
+          currentQuestionIndex = 0;
+          round = 1;
+          progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
+        });
+      } else {
+        if (filteredItems.isEmpty) {
+          setState(() {
+            kgQuestions = List<QuestionKG>.from(_baseKgQuestions);
+            maxRounds = kgQuestions.length;
+          });
+          return;
+        }
+
+        final syncedKg = filteredItems.map((adminItem) {
+          final answer = int.tryParse(adminItem.correctAnswer.trim()) ?? 10;
+          final opts = adminItem.options
+              .map((o) => int.tryParse(o.trim()))
+              .whereType<int>()
+              .toList();
+          final finalOpts = opts.length >= 4
+              ? opts.take(4).toList()
+              : [answer, answer + 2, answer - 1, answer + 4];
+          final seq = [
+            '${answer - 2}',
+            '${answer - 1}',
+            '?',
+            '${answer + 1}',
+          ];
+          return QuestionKG(
+            sequence: seq,
+            missingIndex: 2,
+            answer: answer,
+            answerUrdu: _toUrduDigits(answer),
+            options: finalOpts,
+            optionsUrdu: finalOpts.map(_toUrduDigits).toList(),
+          );
+        }).toList();
+
+        setState(() {
+          kgQuestions = [...syncedKg, ..._baseKgQuestions];
+          maxRounds = kgQuestions.length;
+          currentQuestionIndex = 0;
+          round = 1;
+          progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
+        });
+      }
+    } catch (e) {
+      debugPrint('FindNumbersQuiz admin sync error: $e');
+    }
   }
 
   Future<void> _initTts() async {
@@ -390,6 +532,22 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
             completedLessons: round,
             totalLessons: maxRounds,
             minutesSpent: 1,
+          );
+          unawaited(
+            AdminContentScan.instance
+                .recordProgressAndSync(
+              childId: childId,
+              childName: 'Child',
+              ageGroup: currentMode == 'KG' ? '4-5' : '3-4',
+              moduleId: 'math_numbers',
+              itemId: 'quiz_${ageSuffix}_r$round',
+              stars: 1,
+              subjectKey: 'math',
+              subModule: 'find_numbers_quiz',
+              itemType: 'quiz',
+              completedLessonsDelta: 1,
+            )
+                .catchError((_) {}),
           );
         } catch (e) {
           debugPrint("Counting progress save error: $e");
@@ -731,6 +889,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                       disabledOptionIndex = null;
                                       hintUsed = false;
                                     });
+                                    _syncAdminQuizItems();
                                   },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
@@ -788,6 +947,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                       disabledOptionIndex = null;
                                       hintUsed = false;
                                     });
+                                    _syncAdminQuizItems();
                                   },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(

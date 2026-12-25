@@ -1,11 +1,150 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import '../../../../services/admin_content_sync.dart';
 
 // ==========================================
 // ENGLISH STORIES LIST SCREEN MODULE
 // ==========================================
-class EnglishStoriesScreen extends StatelessWidget {
+class EnglishStoriesScreen extends StatefulWidget {
   const EnglishStoriesScreen({Key? key}) : super(key: key);
+
+  @override
+  State<EnglishStoriesScreen> createState() => _EnglishStoriesScreenState();
+}
+
+class _EnglishStoriesScreenState extends State<EnglishStoriesScreen> {
+  final List _adminStories = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAdminStories();
+  }
+
+  Future<void> _loadAdminStories() async {
+    try {
+      final dynamic syncService = AdminContentScan.instance;
+      List<dynamic> rawItems = [];
+
+      try {
+        rawItems = await syncService.fetchFilteredQuizItems(
+          moduleId: 'moral_stories',
+          ageGroup: '3-4',
+          subModule: 'english_stories',
+        );
+      } catch (_) {}
+
+      final parsed = [];
+      for (final item in rawItems) {
+        if (item is Map<String, dynamic>) {
+          parsed.add(item);
+        } else if (item != null) {
+          final d = item as dynamic;
+          parsed.add({
+            'title': (d.questionEn ?? d.title ?? 'New Story').toString(),
+            'subtitle': (d.subModule ?? d.subtitle ?? 'Admin Story ✨').toString(),
+            'description':
+                (d.explanation ?? d.bodyEn ?? d.summary ?? '').toString(),
+            'bodyEn':
+                (d.bodyEn ?? d.explanation ?? d.questionEn ?? '').toString(),
+            'bodyUr': (d.bodyUr ?? d.questionUr ?? '').toString(),
+            'coverImage': (d.imageUrl ??
+                    d.coverImage ??
+                    'assets/images/crow_scene1.png')
+                .toString(),
+          });
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _adminStories
+          ..clear()
+          ..addAll(parsed);
+      });
+    } catch (e) {
+      debugPrint('EnglishStories admin sync error: $e');
+    }
+  }
+
+  Future<void> _openAddStoryDialog() async {
+    final titleCtrl = TextEditingController();
+    final subtitleCtrl = TextEditingController(text: 'Custom Story ✨');
+    final enCtrl = TextEditingController();
+    final urCtrl = TextEditingController();
+    final imgCtrl = TextEditingController(text: 'assets/images/crow_scene1.png');
+
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Add English Story',
+          style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: 'Title'),
+              ),
+              TextField(
+                controller: subtitleCtrl,
+                decoration: const InputDecoration(labelText: 'Subtitle'),
+              ),
+              TextField(
+                controller: enCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'English Story'),
+              ),
+              TextField(
+                controller: urCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Urdu (Optional)'),
+              ),
+              TextField(
+                controller: imgCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Image (asset path or URL)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (titleCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (added == true && mounted) {
+      setState(() {
+        _adminStories.insert(0, {
+          'title': titleCtrl.text.trim(),
+          'subtitle': subtitleCtrl.text.trim().isEmpty
+              ? 'Custom Story ✨'
+              : subtitleCtrl.text.trim(),
+          'description': enCtrl.text.trim(),
+          'bodyEn': enCtrl.text.trim(),
+          'bodyUr': urCtrl.text.trim(),
+          'coverImage': imgCtrl.text.trim().isEmpty
+              ? 'assets/images/crow_scene1.png'
+              : imgCtrl.text.trim(),
+        });
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,17 +177,42 @@ class EnglishStoriesScreen extends StatelessWidget {
                             child: Container(
                               width: 40,
                               height: 40,
-                              decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
-                              child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 20),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFF0EEE8),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.arrow_back,
+                                color: Color(0xFF1B1C19),
+                                size: 20,
+                              ),
                             ),
                           ),
-                          const Text('English Stories 📚', style: TextStyle(fontFamily: 'Rubik', fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                          Container(
-                            width: 30,
-                            height: 30,
-                            decoration: const BoxDecoration(color: Color(0xFF006689), shape: BoxShape.circle),
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.person, color: Colors.white, size: 16),
+                          const Text(
+                            'English Stories 📚',
+                            style: TextStyle(
+                              fontFamily: 'Rubik',
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1B1C19),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: _openAddStoryDialog,
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF006689),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.add,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -60,12 +224,40 @@ class EnglishStoriesScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
                 child: Column(
                   children: [
+                    ..._adminStories.map(
+                      (story) => Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _buildStoryCard(
+                          context,
+                          imageUrl: (story['coverImage'] ??
+                                  'assets/images/crow_scene1.png')
+                              .toString(),
+                          title: (story['title'] ?? 'New Story').toString(),
+                          subtitle:
+                              (story['subtitle'] ?? 'New Story ✨').toString(),
+                          description: (story['description'] ??
+                                  story['bodyEn'] ??
+                                  '')
+                              .toString(),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    AdminStoryReaderScreen(story: story),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                     _buildStoryCard(
                       context,
                       imageUrl: 'assets/images/crow_scene1.png',
                       title: 'The Thirsty Crow 🦅',
                       subtitle: 'Funny & Easy Twist',
-                      description: "Pecky the crow finds a shiny clay pot! Can you help him drop pebbles to drink fresh water?",
+                      description:
+                          "Pecky the crow finds a shiny clay pot! Can you help him drop pebbles to drink fresh water?",
                       onPressed: () {
                         Navigator.push(
                           context,
@@ -81,7 +273,8 @@ class EnglishStoriesScreen extends StatelessWidget {
                       imageUrl: 'assets/images/monkey_scene1.png',
                       title: 'The Lazy Little Monkey 🐒',
                       subtitle: 'Cute Playful Story',
-                      description: "Mimi the monkey learns that sharing sweet yellow bananas brings the biggest giggles in the jungle!",
+                      description:
+                          "Mimi the monkey learns that sharing sweet yellow bananas brings the biggest giggles in the jungle!",
                       onPressed: () {
                         Navigator.push(
                           context,
@@ -97,7 +290,8 @@ class EnglishStoriesScreen extends StatelessWidget {
                       imageUrl: 'assets/images/duck_scene1.png',
                       title: 'The Happy Little Duck 🦆',
                       subtitle: 'Sweet Rhyming Tale',
-                      description: "Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond.",
+                      description:
+                          "Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond.",
                       onPressed: () {
                         Navigator.push(
                           context,
@@ -117,7 +311,8 @@ class EnglishStoriesScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildStoryCard(BuildContext context, {
+  Widget _buildStoryCard(
+    BuildContext context, {
     required String imageUrl,
     required String title,
     required String subtitle,
@@ -128,7 +323,14 @@ class EnglishStoriesScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 20, spreadRadius: -4)],
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1440352C),
+            offset: Offset(0, 8),
+            blurRadius: 20,
+            spreadRadius: -4,
+          ),
+        ],
       ),
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -146,7 +348,13 @@ class EnglishStoriesScreen extends StatelessWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) => Container(
                         color: const Color(0xFFC2E8FF),
-                        child: const Center(child: Icon(Icons.image, size: 40, color: Color(0xFF006689))),
+                        child: const Center(
+                          child: Icon(
+                            Icons.image,
+                            size: 40,
+                            color: Color(0xFF006689),
+                          ),
+                        ),
                       ),
                     ),
             ),
@@ -157,11 +365,36 @@ class EnglishStoriesScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: 'Rubik',
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1B1C19),
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontFamily: 'Rubik',
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF3E484F),
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text(description, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 14, color: Color(0xFF1B1C19))),
+                Text(
+                  description,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Nunito Sans',
+                    fontSize: 14,
+                    color: Color(0xFF1B1C19),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -170,16 +403,178 @@ class EnglishStoriesScreen extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFFAA1D),
                       elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26),
+                      ),
                     ),
                     onPressed: onPressed,
-                    child: const Text('LISTEN & READ 🎧', style: TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
+                    child: const Text(
+                      'LISTEN & READ 🎧',
+                      style: TextStyle(
+                        fontFamily: 'Rubik',
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ==========================================
+// ADMIN / CUSTOM STORY READER (CONTENT ONLY)
+// ==========================================
+class AdminStoryReaderScreen extends StatefulWidget {
+  final Map<String, dynamic> story;
+  const AdminStoryReaderScreen({Key? key, required this.story}) : super(key: key);
+
+  @override
+  State<AdminStoryReaderScreen> createState() => _AdminStoryReaderScreenState();
+}
+
+class _AdminStoryReaderScreenState extends State<AdminStoryReaderScreen> {
+  final FlutterTts flutterTts = FlutterTts();
+  bool isPlaying = false;
+
+  String get _title => (widget.story['title'] ?? 'Story').toString();
+  String get _coverImage => (widget.story['coverImage'] ?? '').toString();
+  String get _bodyEn =>
+      (widget.story['bodyEn'] ?? widget.story['description'] ?? '').toString();
+  String get _bodyUr => (widget.story['bodyUr'] ?? '').toString();
+
+  @override
+  void initState() {
+    super.initState();
+    flutterTts.setLanguage("en-US");
+    flutterTts.setSpeechRate(0.42);
+    flutterTts.setCompletionHandler(() {
+      if (mounted) setState(() => isPlaying = false);
+    });
+  }
+
+  Future<void> _toggleAudio() async {
+    if (isPlaying) {
+      await flutterTts.stop();
+      setState(() => isPlaying = false);
+    } else {
+      setState(() => isPlaying = true);
+      await flutterTts.speak(_bodyEn);
+    }
+  }
+
+  @override
+  void dispose() {
+    flutterTts.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFBF9F3),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFFBF9F3),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19)),
+          onPressed: () {
+            flutterTts.stop();
+            Navigator.maybePop(context);
+          },
+        ),
+        title: Text(
+          _title,
+          style: const TextStyle(
+            fontFamily: 'Rubik',
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1B1C19),
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_coverImage.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: _coverImage.startsWith('assets/')
+                    ? Image.asset(_coverImage, height: 220, fit: BoxFit.cover)
+                    : Image.network(
+                        _coverImage,
+                        height: 220,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+              ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _bodyEn,
+                    style: const TextStyle(
+                      fontFamily: 'Nunito Sans',
+                      fontSize: 15,
+                      height: 1.5,
+                      color: Color(0xFF1B1C19),
+                    ),
+                  ),
+                  if (_bodyUr.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _bodyUr,
+                      textDirection: TextDirection.rtl,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontFamily: 'Rubik',
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        height: 1.5,
+                        color: Color(0xFF3E484F),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor:
+                    isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: _toggleAudio,
+              child: Text(
+                isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
+                style: const TextStyle(
+                  fontFamily: 'Rubik',
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -203,14 +598,17 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
   bool showToastFlag = false;
   String? activeEmojiPopup;
 
-  final List<Map<String, dynamic>> storyPages = [
+  final List storyPages = [
     {
       'page': 1,
       'badge': 'Scene 1 • Searching for Water ✨',
       'imageAsset': 'assets/images/crow_scene1.png',
-      'englishHtml': 'Once upon a time, Pecky the crow was very thirsty. He looked everywhere for water and found a tall pitcher with very little water at the bottom!',
-      'textToSpeak': 'Once upon a time, Pecky the crow was very thirsty. He looked everywhere for water and found a tall pitcher with very little water at the bottom!',
-      'urduText': 'ایک دفعہ کا ذکر ہے، پیاسا کوا پانی کی تلاش میں تھا- اسے ایک لمبا گھڑا ملا جس کی تہہ میں بہت تھوڑا پانی تھا-',
+      'englishHtml':
+          'Once upon a time, Pecky the crow was very thirsty. He looked everywhere for water and found a tall pitcher with very little water at the bottom!',
+      'textToSpeak':
+          'Once upon a time, Pecky the crow was very thirsty. He looked everywhere for water and found a tall pitcher with very little water at the bottom!',
+      'urduText':
+          'ایک دفعہ کا ذکر ہے، پیاسا کوا پانی کی تلاش میں تھا- اسے ایک لمبا گھڑا ملا جس کی تہہ میں بہت تھوڑا پانی تھا-',
       'phonics': 'Phonics Focus: /k/ Crow • /w/ Water',
       'phonicsSpeech': 'k Crow, w Water',
       'crowToast': 'Pecky says: "Caw caw! I am so thirsty!"',
@@ -222,9 +620,12 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
       'page': 2,
       'badge': 'Scene 2 • A Clever Idea ✨',
       'imageAsset': 'assets/images/crow_scene2.png',
-      'englishHtml': 'Pecky tried to reach the water with his beak, but the pitcher was too deep. Then he saw shiny pebbles on the ground and had a clever idea!',
-      'textToSpeak': 'Pecky tried to reach the water with his beak, but the pitcher was too deep. Then he saw shiny pebbles on the ground and had a clever idea!',
-      'urduText': 'پیکی نے اپنی چونچ سے پانی پینے کی کوشش کی، لیکن گھڑا بہت گہرا تھا- پھر اس نے زمین پر چمکدار کنکریاں دیکھیں اور ایک ترکیب سوچی!',
+      'englishHtml':
+          'Pecky tried to reach the water with his beak, but the pitcher was too deep. Then he saw shiny pebbles on the ground and had a clever idea!',
+      'textToSpeak':
+          'Pecky tried to reach the water with his beak, but the pitcher was too deep. Then he saw shiny pebbles on the ground and had a clever idea!',
+      'urduText':
+          'پیکی نے اپنی چونچ سے پانی پینے کی کوشش کی، لیکن گھڑا بہت گہرا تھا- پھر اس نے زمین پر چمکدار کنکریاں دیکھیں اور ایک ترکیب سوچی!',
       'phonics': 'Phonics Focus: /b/ Beak • /p/ Pebbles',
       'phonicsSpeech': 'b Beak, p Pebbles',
       'crowToast': 'Pecky chirps: "Aha! Look at these shiny pebbles!"',
@@ -236,9 +637,12 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
       'page': 3,
       'badge': 'Scene 3 • Water Rises High! ✨',
       'imageAsset': 'assets/images/crow_scene3.png',
-      'englishHtml': 'One by one, Pecky picked up pebbles and dropped them into the pitcher. The water rose higher until Pecky took a big, happy drink!',
-      'textToSpeak': 'One by one, Pecky picked up pebbles and dropped them into the pitcher. The water rose higher until Pecky took a big, happy drink!',
-      'urduText': 'ایک ایک کر کے، پیکی نے کنکریاں اٹھائیں اور گھڑے میں ڈالیں- پانی اوپر آتا گیا اور پیکی نے مزے سے پانی پی لیا!',
+      'englishHtml':
+          'One by one, Pecky picked up pebbles and dropped them into the pitcher. The water rose higher until Pecky took a big, happy drink!',
+      'textToSpeak':
+          'One by one, Pecky picked up pebbles and dropped them into the pitcher. The water rose higher until Pecky took a big, happy drink!',
+      'urduText':
+          'ایک ایک کر کے، پیکی نے کنکریاں اٹھائیں اور گھڑے میں ڈالیں- پانی اوپر آتا گیا اور پیکی نے مزے سے پانی پی لیا!',
       'phonics': 'Phonics Focus: /d/ Drink • /h/ High',
       'phonicsSpeech': 'd Drink, h High',
       'crowToast': 'Pecky cheers: "Gulp gulp! We did it!"',
@@ -366,21 +770,45 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                 child: Container(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
-                                  child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 20),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0EEE8),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_back,
+                                    color: Color(0xFF1B1C19),
+                                    size: 20,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              const Text('Story Reader 📖', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                              const Text(
+                                'Story Reader 📖',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
                             ],
                           ),
                           Container(
                             width: 38,
                             height: 38,
-                            decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF0EEE8),
+                              shape: BoxShape.circle,
+                            ),
                             child: IconButton(
                               padding: EdgeInsets.zero,
-                              icon: Icon(isPlaying ? Icons.volume_up_sharp : Icons.volume_up, color: const Color(0xFF006689), size: 18),
+                              icon: Icon(
+                                isPlaying
+                                    ? Icons.volume_up_sharp
+                                    : Icons.volume_up,
+                                color: const Color(0xFF006689),
+                                size: 18,
+                              ),
                               onPressed: _toggleAudio,
                             ),
                           ),
@@ -401,15 +829,37 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                           children: [
                             const Row(
                               children: [
-                                Text('The Thirsty Crow', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                Text(
+                                  'The Thirsty Crow',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF006689),
+                                  ),
+                                ),
                                 SizedBox(width: 4),
                                 Text('🦅', style: TextStyle(fontSize: 18)),
                               ],
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0xFFEAE8E2), borderRadius: BorderRadius.circular(18)),
-                              child: Text('Page $currentPage of 3', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAE8E2),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Text(
+                                'Page $currentPage of 3',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -419,7 +869,13 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             children: [
@@ -435,9 +891,20 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                       child: Image.asset(
                                         pageData['imageAsset'],
                                         fit: BoxFit.contain,
-                                        errorBuilder: (context, error, stackTrace) => Container(
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                Container(
                                           color: const Color(0xFFC2E8FF),
-                                          child: const Center(child: Text('📖 Scene Illustration', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, color: Color(0xFF006689)))),
+                                          child: const Center(
+                                            child: Text(
+                                              '📖 Scene Illustration',
+                                              style: TextStyle(
+                                                fontFamily: 'Rubik',
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF006689),
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -445,20 +912,48 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                   if (activeEmojiPopup != null)
                                     Container(
                                       padding: const EdgeInsets.all(16),
-                                      decoration: BoxDecoration(color: Colors.black.withOpacity(0.4), borderRadius: BorderRadius.circular(16)),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withOpacity(0.4),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
                                       child: TweenAnimationBuilder<double>(
                                         tween: Tween(begin: 0.2, end: 1.0),
-                                        duration: const Duration(milliseconds: 300),
-                                        builder: (context, value, child) => Transform.scale(scale: value, child: Text(activeEmojiPopup!, style: const TextStyle(fontSize: 56))),
+                                        duration: const Duration(
+                                          milliseconds: 300,
+                                        ),
+                                        builder: (context, value, child) =>
+                                            Transform.scale(
+                                          scale: value,
+                                          child: Text(
+                                            activeEmojiPopup!,
+                                            style: const TextStyle(
+                                              fontSize: 56,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   Positioned(
                                     top: 10,
                                     left: 10,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), borderRadius: BorderRadius.circular(16)),
-                                      child: Text(pageData['badge'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.9),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Text(
+                                        pageData['badge'],
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1B1C19),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   Positioned(
@@ -469,25 +964,63 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerInteractivePopup(pageData['crowToast'], pageData['crowEmoji']),
-                                          child: const Text('👆 Tap Pecky! 🦅', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () =>
+                                              _triggerInteractivePopup(
+                                            pageData['crowToast'],
+                                            pageData['crowEmoji'],
+                                          ),
+                                          child: const Text(
+                                            '👆 Tap Pecky! 🦅',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerInteractivePopup(pageData['pitcherToast'], pageData['pitcherEmoji']),
-                                          child: const Text('💧 Water Pitcher! 🏺', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () =>
+                                              _triggerInteractivePopup(
+                                            pageData['pitcherToast'],
+                                            pageData['pitcherEmoji'],
+                                          ),
+                                          child: const Text(
+                                            '💧 Water Pitcher! 🏺',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -495,27 +1028,51 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              // Phonics Focus Bar
                               InkWell(
                                 onTap: () async {
                                   await flutterTts.stop();
                                   await flutterTts.setVolume(1.0);
-                                  await flutterTts.speak(pageData['phonicsSpeech']);
+                                  await flutterTts.speak(
+                                    pageData['phonicsSpeech'],
+                                  );
                                 },
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(16)),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFC2E8FF),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Row(
                                         children: [
-                                          const Icon(Icons.record_voice_over, color: Color(0xFF006689), size: 18),
+                                          const Icon(
+                                            Icons.record_voice_over,
+                                            color: Color(0xFF006689),
+                                            size: 18,
+                                          ),
                                           const SizedBox(width: 6),
-                                          Text(pageData['phonics'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF003F57))),
+                                          Text(
+                                            pageData['phonics'],
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF003F57),
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                      const Icon(Icons.volume_up, color: Color(0xFF006689), size: 18),
+                                      const Icon(
+                                        Icons.volume_up,
+                                        color: Color(0xFF006689),
+                                        size: 18,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -529,14 +1086,40 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(pageData['englishHtml'], style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1B1C19), height: 1.4)),
+                              Text(
+                                pageData['englishHtml'],
+                                style: const TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1B1C19),
+                                  height: 1.4,
+                                ),
+                              ),
                               const SizedBox(height: 10),
-                              Text(pageData['urduText'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF3E484F), height: 1.4), textAlign: TextAlign.right, textDirection: TextDirection.rtl),
+                              Text(
+                                pageData['urduText'],
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                  height: 1.4,
+                                ),
+                                textAlign: TextAlign.right,
+                                textDirection: TextDirection.rtl,
+                              ),
                             ],
                           ),
                         ),
@@ -547,12 +1130,24 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage > 1 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage > 1 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage > 1
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage > 1
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: currentPage > 1 ? _prevPage : null,
-                                child: const Text('Back', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: const Text(
+                                  'Back',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -560,12 +1155,24 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                               flex: 5,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
-                                  foregroundColor: isPlaying ? Colors.white : const Color(0xFF6A4300),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: isPlaying
+                                      ? Colors.redAccent
+                                      : const Color(0xFFFFAA1D),
+                                  foregroundColor: isPlaying
+                                      ? Colors.white
+                                      : const Color(0xFF6A4300),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _toggleAudio,
-                                child: Text(isPlaying ? 'PAUSE STORY' : 'PLAY STORY', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -573,12 +1180,24 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage < 3 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage < 3 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage < 3
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage < 3
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _nextPage,
-                                child: Text(currentPage == 3 ? 'Finish' : 'Next', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  currentPage == 3 ? 'Finish' : 'Next',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -595,9 +1214,29 @@ class _StoryReaderScreenState extends State<StoryReaderScreen> {
                         child: Material(
                           color: Colors.transparent,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(color: const Color(0xFFFFAA1D), borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 10)]),
-                            child: Text(toastMessage, style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFAA1D),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 10,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              toastMessage,
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2A1800),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -629,7 +1268,7 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
   String? toastMessage;
   bool showToastFlag = false;
 
-  final List<Map<String, dynamic>> storyPages = [
+  final List storyPages = [
     {
       'page': 1,
       'badge': 'Scene 1 • Sweet Bananas ✨',
@@ -637,9 +1276,12 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
       'phonics': 'Phonics Focus: /m/ Monkey • /b/ Banana',
       'phonicsSpeech': 'm Monkey, b Banana',
       'hotspotItem': '🍌 Yellow Bananas!',
-      'englishHtml': 'Once upon a time, Mimi the monkey learned that sharing sweet yellow bananas brings the biggest giggles in the jungle!',
-      'textToSpeak': 'Once upon a time, Mimi the monkey learned that sharing sweet yellow bananas brings the biggest giggles in the jungle!',
-      'urduText': 'ایک دفعہ کا ذکر ہے، میمی بندریا نے سیکھا کہ جنگل میں میٹھے پیلے کیلے بانٹنے سے سب سے زیادہ خوشیاں ملتی ہیں۔',
+      'englishHtml':
+          'Once upon a time, Mimi the monkey learned that sharing sweet yellow bananas brings the biggest giggles in the jungle!',
+      'textToSpeak':
+          'Once upon a time, Mimi the monkey learned that sharing sweet yellow bananas brings the biggest giggles in the jungle!',
+      'urduText':
+          'ایک دفعہ کا ذکر ہے، میمی بندریا نے سیکھا کہ جنگل میں میٹھے پیلے کیلے بانٹنے سے سب سے زیادہ خوشیاں ملتی ہیں۔',
       'mimiToast': 'Mimi giggles: Ooh-ooh-aah-aah! 🐒✨',
       'itemToast': 'Sweet and delicious jungle bananas! 🍌',
     },
@@ -650,9 +1292,12 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
       'phonics': 'Phonics Focus: /p/ Parrot • /f/ Friends',
       'phonicsSpeech': 'p Parrot, f Friends',
       'hotspotItem': '🦜 Polly Parrot!',
-      'englishHtml': 'Mimi saw Polly Parrot sitting quietly on a high branch. She shared a yummy piece, and they both started singing happy songs together!',
-      'textToSpeak': 'Mimi saw Polly Parrot sitting quietly on a high branch. She shared a yummy piece, and they both started singing happy songs together!',
-      'urduText': 'میمی نے اونچی شاخ پر طوطے کو اداس دیکھا۔ میمی نے کیلے کا ایک ٹکڑا اس کو دیا اور دونوں خوشی سے گیت گانے لگے۔',
+      'englishHtml':
+          'Mimi saw Polly Parrot sitting quietly on a high branch. She shared a yummy piece, and they both started singing happy songs together!',
+      'textToSpeak':
+          'Mimi saw Polly Parrot sitting quietly on a high branch. She shared a yummy piece, and they both started singing happy songs together!',
+      'urduText':
+          'میمی نے اونچی شاخ پر طوطے کو اداس دیکھا۔ میمی نے کیلے کا ایک ٹکڑا اس کو دیا اور دونوں خوشی سے گیت گانے لگے۔',
       'mimiToast': 'Mimi chirps: Sharing makes me so happy! 🦜',
       'itemToast': 'Polly squawks: Thank you Mimi! Chirp-chirp! 🦜',
     },
@@ -663,9 +1308,12 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
       'phonics': 'Phonics Focus: /s/ Sharing • /j/ Joy',
       'phonicsSpeech': 's Sharing, j Joy',
       'hotspotItem': '🎉 Big Party!',
-      'englishHtml': 'Soon, all the friendly animals gathered for a jungle feast. Mimi was no longer lazy; she was the kindest helper!',
-      'textToSpeak': 'Soon, all the friendly animals gathered for a jungle feast. Mimi was no longer lazy; she was the kindest helper!',
-      'urduText': 'جلد ہی تمام جنگلی جانور دعوت کے لیے اکٹھے ہو گئے۔ اب میمی بالکل سست نہیں تھی، بلکہ وہ جنگل کی سب سے پیاری اور مددگار ساتھی بن گئی!',
+      'englishHtml':
+          'Soon, all the friendly animals gathered for a jungle feast. Mimi was no longer lazy; she was the kindest helper!',
+      'textToSpeak':
+          'Soon, all the friendly animals gathered for a jungle feast. Mimi was no longer lazy; she was the kindest helper!',
+      'urduText':
+          'جلد ہی تمام جنگلی جانور دعوت کے لیے اکٹھے ہو گئے۔ اب میمی بالکل سست نہیں تھی، بلکہ وہ جنگل کی سب سے پیاری اور مددگار ساتھی بن گئی!',
       'mimiToast': 'Mimi dances: Look at our wonderful friends! 🌴',
       'itemToast': 'Hooray! The whole jungle is celebrating! 🎉',
     },
@@ -787,21 +1435,45 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                                 child: Container(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
-                                  child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 20),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0EEE8),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_back,
+                                    color: Color(0xFF1B1C19),
+                                    size: 20,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              const Text('Story Reader 📖', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                              const Text(
+                                'Story Reader 📖',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
                             ],
                           ),
                           Container(
                             width: 38,
                             height: 38,
-                            decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF0EEE8),
+                              shape: BoxShape.circle,
+                            ),
                             child: IconButton(
                               padding: EdgeInsets.zero,
-                              icon: Icon(isPlaying ? Icons.volume_up_sharp : Icons.volume_up, color: const Color(0xFF006689), size: 18),
+                              icon: Icon(
+                                isPlaying
+                                    ? Icons.volume_up_sharp
+                                    : Icons.volume_up,
+                                color: const Color(0xFF006689),
+                                size: 18,
+                              ),
                               onPressed: _toggleAudio,
                             ),
                           ),
@@ -822,15 +1494,37 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                           children: [
                             const Row(
                               children: [
-                                Text('The Lazy Little Monkey', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                Text(
+                                  'The Lazy Little Monkey',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF006689),
+                                  ),
+                                ),
                                 SizedBox(width: 4),
                                 Text('🐒', style: TextStyle(fontSize: 18)),
                               ],
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0xFFEAE8E2), borderRadius: BorderRadius.circular(18)),
-                              child: Text('Page $currentPage of 3', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAE8E2),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Text(
+                                'Page $currentPage of 3',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -840,7 +1534,13 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             children: [
@@ -856,9 +1556,20 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                                       child: Image.asset(
                                         pageData['imageAsset'],
                                         fit: BoxFit.contain,
-                                        errorBuilder: (context, error, stackTrace) => Container(
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                Container(
                                           color: const Color(0xFFC2E8FF),
-                                          child: const Center(child: Text('📖 Scene Illustration', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, color: Color(0xFF006689)))),
+                                          child: const Center(
+                                            child: Text(
+                                              '📖 Scene Illustration',
+                                              style: TextStyle(
+                                                fontFamily: 'Rubik',
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF006689),
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -867,9 +1578,23 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                                     top: 10,
                                     left: 10,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), borderRadius: BorderRadius.circular(16)),
-                                      child: Text(pageData['badge'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.9),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Text(
+                                        pageData['badge'],
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1B1C19),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   Positioned(
@@ -880,25 +1605,59 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerToast(pageData['mimiToast']),
-                                          child: const Text('👆 Tap Mimi! 🐒', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () => _triggerToast(
+                                            pageData['mimiToast'],
+                                          ),
+                                          child: const Text(
+                                            '👆 Tap Mimi! 🐒',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerToast(pageData['itemToast']),
-                                          child: Text(pageData['hotspotItem'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () => _triggerToast(
+                                            pageData['itemToast'],
+                                          ),
+                                          child: Text(
+                                            pageData['hotspotItem'],
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -906,27 +1665,51 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              // Phonics Focus Bar
                               InkWell(
                                 onTap: () async {
                                   await flutterTts.stop();
                                   await flutterTts.setVolume(1.0);
-                                  await flutterTts.speak(pageData['phonicsSpeech']);
+                                  await flutterTts.speak(
+                                    pageData['phonicsSpeech'],
+                                  );
                                 },
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(16)),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFC2E8FF),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Row(
                                         children: [
-                                          const Icon(Icons.record_voice_over, color: Color(0xFF006689), size: 18),
+                                          const Icon(
+                                            Icons.record_voice_over,
+                                            color: Color(0xFF006689),
+                                            size: 18,
+                                          ),
                                           const SizedBox(width: 6),
-                                          Text(pageData['phonics'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF003F57))),
+                                          Text(
+                                            pageData['phonics'],
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF003F57),
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                      const Icon(Icons.volume_up, color: Color(0xFF006689), size: 18),
+                                      const Icon(
+                                        Icons.volume_up,
+                                        color: Color(0xFF006689),
+                                        size: 18,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -940,14 +1723,40 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(pageData['englishHtml'], style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1B1C19), height: 1.4)),
+                              Text(
+                                pageData['englishHtml'],
+                                style: const TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1B1C19),
+                                  height: 1.4,
+                                ),
+                              ),
                               const SizedBox(height: 10),
-                              Text(pageData['urduText'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF3E484F), height: 1.4), textAlign: TextAlign.right, textDirection: TextDirection.rtl),
+                              Text(
+                                pageData['urduText'],
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                  height: 1.4,
+                                ),
+                                textAlign: TextAlign.right,
+                                textDirection: TextDirection.rtl,
+                              ),
                             ],
                           ),
                         ),
@@ -958,12 +1767,24 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage > 1 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage > 1 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage > 1
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage > 1
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: currentPage > 1 ? _prevPage : null,
-                                child: const Text('Back', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: const Text(
+                                  'Back',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -971,12 +1792,24 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                               flex: 5,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
-                                  foregroundColor: isPlaying ? Colors.white : const Color(0xFF6A4300),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: isPlaying
+                                      ? Colors.redAccent
+                                      : const Color(0xFFFFAA1D),
+                                  foregroundColor: isPlaying
+                                      ? Colors.white
+                                      : const Color(0xFF6A4300),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _toggleAudio,
-                                child: Text(isPlaying ? 'PAUSE STORY' : 'PLAY STORY', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -984,12 +1817,24 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage < 3 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage < 3 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage < 3
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage < 3
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _nextPage,
-                                child: const Text('Next', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  currentPage == 3 ? 'Finish' : 'Next',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -997,7 +1842,9 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                       ],
                     ),
                   ),
-                  if (showToastFlag && toastMessage != null && toastMessage!.isNotEmpty)
+                  if (showToastFlag &&
+                      toastMessage != null &&
+                      toastMessage!.isNotEmpty)
                     Positioned(
                       top: 70,
                       left: 20,
@@ -1006,9 +1853,29 @@ class _LazyMonkeyStoryScreenState extends State<LazyMonkeyStoryScreen> {
                         child: Material(
                           color: Colors.transparent,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(color: const Color(0xFFFFAA1D), borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 10)]),
-                            child: Text(toastMessage!, style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFAA1D),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 10,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              toastMessage!,
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2A1800),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -1042,16 +1909,19 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
   String? toastMessage;
   bool showToastFlag = false;
 
-  final List<Map<String, dynamic>> storyPages = [
+  final List storyPages = [
     {
       'page': 1,
       'badge': 'Scene 1 • Morning Songs ✨',
       'imageAsset': 'assets/images/duck_scene1.png',
       'phonics': '/d/ Duck • /p/ Pond 🔊',
       'phonicsSpeech': 'd Duck, p Pond',
-      'textToSpeak': 'Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond with bright feathers!',
-      'englishHtml': 'Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond with bright feathers!',
-      'urduText': 'قوں قوں! پڈل بتھ کو کنول کے تالاب پر صبح کے خوشگوار گیت گانا بہت پسند تھا-',
+      'textToSpeak':
+          'Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond with bright feathers!',
+      'englishHtml':
+          'Quack, quack! Puddle the duck loves singing joyful morning songs across the lilypad pond with bright feathers!',
+      'urduText':
+          'قوں قوں! پڈل بتھ کو کنول کے تالاب پر صبح کے خوشگوار گیت گانا بہت پسند تھا-',
       'duckToast': 'Quack Quack! Puddle splashes happily! ✨',
       'pondToast': 'Splash! Cool sparkling pond water! 💦',
       'chips': [
@@ -1064,12 +1934,15 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
     {
       'page': 2,
       'badge': 'Scene 2 • Meeting Froggy Friends ✨',
-      'imageAsset': 'assets/images/duck_scene2.png', // Corrected image asset path here[cite: 9]
+      'imageAsset': 'assets/images/duck_scene2.png',
       'phonics': '/f/ Frog • /s/ Splash 🔊',
       'phonicsSpeech': 'f Frog, s Splash',
-      'textToSpeak': 'Ribbit! Puddle splashed water to say hello to his little green friends who were leaping happily over the smooth river stones!',
-      'englishHtml': 'Ribbit! Puddle splashed water to say hello to his little green friends who were leaping happily over the smooth river stones!',
-      'urduText': 'پڈل نے مینڈک دوستوں کے ساتھ چھینٹیں اڑائیں اور مل کر خوب مستی کی-',
+      'textToSpeak':
+          'Ribbit! Puddle splashed water to say hello to his little green friends who were leaping happily over the smooth river stones!',
+      'englishHtml':
+          'Ribbit! Puddle splashed water to say hello to his little green friends who were leaping happily over the smooth river stones!',
+      'urduText':
+          'پڈل نے مینڈک دوستوں کے ساتھ چھینٹیں اڑائیں اور مل کر خوب مستی کی-',
       'duckToast': 'Puddle greets: Hello froggy friends! 🐸',
       'pondToast': 'Ribbit! The frogs jump over smooth river stones! 🪨',
       'chips': [
@@ -1085,9 +1958,12 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
       'imageAsset': 'assets/images/duck_scene3.png',
       'phonics': '/s/ Sun • /j/ Joy 🔊',
       'phonicsSpeech': 's Sun, j Joy',
-      'textToSpeak': 'As the warm yellow sun smiled down, the whole family started swimming together, sharing sweet kindness with all pond animals!',
-      'englishHtml': 'As the warm yellow sun smiled down, the whole family started swimming together, sharing sweet kindness with all pond animals!',
-      'urduText': 'پورے تالاب نے سنہری سورج تلے مل کر نغمے گائے اور خوشیاں بانٹیں-',
+      'textToSpeak':
+          'As the warm yellow sun smiled down, the whole family started swimming together, sharing sweet kindness with all pond animals!',
+      'englishHtml':
+          'As the warm yellow sun smiled down, the whole family started swimming together, sharing sweet kindness with all pond animals!',
+      'urduText':
+          'پورے تالاب نے سنہری سورج تلے مل کر نغمے گائے اور خوشیاں بانٹیں-',
       'duckToast': 'Puddle cheers: Sunset songs are the best! 🌅',
       'pondToast': 'The sun sparkles over the quiet warm pond! ☀️',
       'chips': [
@@ -1215,21 +2091,45 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                                 child: Container(
                                   width: 40,
                                   height: 40,
-                                  decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
-                                  child: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19), size: 20),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0EEE8),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_back,
+                                    color: Color(0xFF1B1C19),
+                                    size: 20,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              const Text('Story Reader 📖', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                              const Text(
+                                'Story Reader 📖',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
                             ],
                           ),
                           Container(
                             width: 38,
                             height: 38,
-                            decoration: const BoxDecoration(color: Color(0xFFF0EEE8), shape: BoxShape.circle),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF0EEE8),
+                              shape: BoxShape.circle,
+                            ),
                             child: IconButton(
                               padding: EdgeInsets.zero,
-                              icon: Icon(isPlaying ? Icons.volume_up_sharp : Icons.volume_up, color: const Color(0xFF006689), size: 18),
+                              icon: Icon(
+                                isPlaying
+                                    ? Icons.volume_up_sharp
+                                    : Icons.volume_up,
+                                color: const Color(0xFF006689),
+                                size: 18,
+                              ),
                               onPressed: _toggleAudio,
                             ),
                           ),
@@ -1250,15 +2150,37 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                           children: [
                             const Row(
                               children: [
-                                Text('The Happy Little Duck', style: TextStyle(fontFamily: 'Rubik', fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                                Text(
+                                  'The Happy Little Duck',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF006689),
+                                  ),
+                                ),
                                 SizedBox(width: 4),
                                 Text('🦆', style: TextStyle(fontSize: 18)),
                               ],
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(color: const Color(0xFFEAE8E2), borderRadius: BorderRadius.circular(18)),
-                              child: Text('Page $currentPage of 3', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAE8E2),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Text(
+                                'Page $currentPage of 3',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -1268,7 +2190,13 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             children: [
@@ -1284,9 +2212,20 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                                       child: Image.asset(
                                         pageData['imageAsset'],
                                         fit: BoxFit.contain,
-                                        errorBuilder: (context, error, stackTrace) => Container(
+                                        errorBuilder:
+                                            (context, error, stackTrace) =>
+                                                Container(
                                           color: const Color(0xFFC2E8FF),
-                                          child: const Center(child: Text('📖 Scene Illustration', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, color: Color(0xFF006689)))),
+                                          child: const Center(
+                                            child: Text(
+                                              '📖 Scene Illustration',
+                                              style: TextStyle(
+                                                fontFamily: 'Rubik',
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF006689),
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1295,9 +2234,23 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                                     top: 10,
                                     left: 10,
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.9), borderRadius: BorderRadius.circular(16)),
-                                      child: Text(pageData['badge'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.9),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Text(
+                                        pageData['badge'],
+                                        style: const TextStyle(
+                                          fontFamily: 'Rubik',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF1B1C19),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   Positioned(
@@ -1308,25 +2261,59 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerToast(pageData['duckToast']),
-                                          child: const Text('👆 Tap Puddle! 🦆', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () => _triggerToast(
+                                            pageData['duckToast'],
+                                          ),
+                                          child: const Text(
+                                            '👆 Tap Puddle! 🦆',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                         const SizedBox(width: 6),
                                         ElevatedButton(
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor: Colors.white,
-                                            foregroundColor: const Color(0xFF1B1C19),
+                                            foregroundColor: const Color(
+                                              0xFF1B1C19,
+                                            ),
                                             elevation: 2,
-                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
                                           ),
-                                          onPressed: () => _triggerToast(pageData['pondToast']),
-                                          child: const Text('🌊 Lilypad Pond!', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold)),
+                                          onPressed: () => _triggerToast(
+                                            pageData['pondToast'],
+                                          ),
+                                          child: const Text(
+                                            '🌊 Lilypad Pond!',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1334,27 +2321,51 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              // Phonics Focus Bar
                               InkWell(
                                 onTap: () async {
                                   await flutterTts.stop();
                                   await flutterTts.setVolume(1.0);
-                                  await flutterTts.speak(pageData['phonicsSpeech']);
+                                  await flutterTts.speak(
+                                    pageData['phonicsSpeech'],
+                                  );
                                 },
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(16)),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFC2E8FF),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Row(
                                         children: [
-                                          const Icon(Icons.record_voice_over, color: Color(0xFF006689), size: 18),
+                                          const Icon(
+                                            Icons.record_voice_over,
+                                            color: Color(0xFF006689),
+                                            size: 18,
+                                          ),
                                           const SizedBox(width: 6),
-                                          Text(pageData['phonics'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF003F57))),
+                                          Text(
+                                            pageData['phonics'],
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF003F57),
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                      const Icon(Icons.volume_up, color: Color(0xFF006689), size: 18),
+                                      const Icon(
+                                        Icons.volume_up,
+                                        color: Color(0xFF006689),
+                                        size: 18,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -1368,45 +2379,106 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(24),
-                            boxShadow: const [BoxShadow(color: Color(0x1440352C), offset: Offset(0, 8), blurRadius: 24)],
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(pageData['englishHtml'], style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1B1C19), height: 1.4)),
+                              Text(
+                                pageData['englishHtml'],
+                                style: const TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1B1C19),
+                                  height: 1.4,
+                                ),
+                              ),
                               const SizedBox(height: 10),
-                              Text(pageData['urduText'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF3E484F), height: 1.4), textAlign: TextAlign.right, textDirection: TextDirection.rtl),
+                              Text(
+                                pageData['urduText'],
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                  height: 1.4,
+                                ),
+                                textAlign: TextAlign.right,
+                                textDirection: TextDirection.rtl,
+                              ),
                               const SizedBox(height: 12),
                               const Align(
                                 alignment: Alignment.centerLeft,
-                                child: Text('TAP WORD FOR PRONUNCIATION:', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF6E7980))),
+                                child: Text(
+                                  'TAP WORD FOR PRONUNCIATION:',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF6E7980),
+                                  ),
+                                ),
                               ),
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
-                                children: (pageData['chips'] as List).map((chip) {
+                                children: (pageData['chips'] as List).map((
+                                  chip,
+                                ) {
                                   return InkWell(
                                     onTap: () async {
                                       await flutterTts.stop();
                                       await flutterTts.setVolume(1.0);
                                       await flutterTts.setLanguage("en-US");
                                       await flutterTts.speak(chip['sound']);
-                                      _triggerToast('Pronouncing: "${chip['sound']}" 🗣️');
+                                      _triggerToast(
+                                        'Pronouncing: "${chip['sound']}" 🗣️',
+                                      );
                                     },
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFF5F3EE),
                                         borderRadius: BorderRadius.circular(16),
-                                        boxShadow: const [BoxShadow(color: Color(0xFFEAE8E2), offset: Offset(0, 2))],
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0xFFEAE8E2),
+                                            offset: Offset(0, 2),
+                                          ),
+                                        ],
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(chip['text'], style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                                          Text(
+                                            chip['text'],
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF1B1C19),
+                                            ),
+                                          ),
                                           const SizedBox(width: 4),
-                                          Text('(${chip['urdu']})', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, color: Color(0xFF6E7980))),
+                                          Text(
+                                            '(${chip['urdu']})',
+                                            style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 11,
+                                              color: Color(0xFF6E7980),
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -1423,12 +2495,24 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage > 1 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage > 1 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage > 1
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage > 1
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: currentPage > 1 ? _prevPage : null,
-                                child: const Text('Back', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: const Text(
+                                  'Back',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1436,12 +2520,24 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                               flex: 5,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
-                                  foregroundColor: isPlaying ? Colors.white : const Color(0xFF6A4300),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: isPlaying
+                                      ? Colors.redAccent
+                                      : const Color(0xFFFFAA1D),
+                                  foregroundColor: isPlaying
+                                      ? Colors.white
+                                      : const Color(0xFF6A4300),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _toggleAudio,
-                                child: Text(isPlaying ? 'PAUSE STORY' : 'PLAY STORY', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1449,12 +2545,24 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                               flex: 3,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: currentPage < 3 ? const Color(0xFF24BC6B) : const Color(0xFFF0EEE8),
-                                  foregroundColor: currentPage < 3 ? Colors.white : const Color(0xFF6E7980),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                                  backgroundColor: currentPage < 3
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage < 3
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
                                 ),
                                 onPressed: _nextPage,
-                                child: const Text('Next', style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold)),
+                                child: Text(
+                                  currentPage == 3 ? 'Finish' : 'Next',
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -1462,7 +2570,9 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                       ],
                     ),
                   ),
-                  if (showToastFlag && toastMessage != null && toastMessage!.isNotEmpty)
+                  if (showToastFlag &&
+                      toastMessage != null &&
+                      toastMessage!.isNotEmpty)
                     Positioned(
                       top: 70,
                       left: 20,
@@ -1471,9 +2581,105 @@ class _HappyDuckStoryScreenState extends State<HappyDuckStoryScreen> {
                         child: Material(
                           color: Colors.transparent,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(color: const Color(0xFFFFAA1D), borderRadius: BorderRadius.circular(20), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 10)]),
-                            child: Text(toastMessage!, style: const TextStyle(fontFamily: 'Rubik', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF2A1800))),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFAA1D),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 10,
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              toastMessage!,
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2A1800),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (showQuizModal)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black54,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.all(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Quick Story Check 🦆',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF006689),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Who loved singing songs across the pond?',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 14,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              ElevatedButton(
+                                onPressed: () =>
+                                    setState(() => isCorrectAnswer = true),
+                                child: const Text('Puddle the Duck'),
+                              ),
+                              ElevatedButton(
+                                onPressed: () =>
+                                    setState(() => isCorrectAnswer = false),
+                                child: const Text('A Lion'),
+                              ),
+                              if (isCorrectAnswer != null) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  isCorrectAnswer!
+                                      ? 'Yay! Correct!'
+                                      : 'Try again!',
+                                  style: TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontWeight: FontWeight.bold,
+                                    color: isCorrectAnswer!
+                                        ? const Color(0xFF006D39)
+                                        : const Color(0xFFBA1A1A),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    showQuizModal = false;
+                                    isCorrectAnswer = null;
+                                  });
+                                  Navigator.maybePop(context);
+                                },
+                                child: const Text('Done'),
+                              ),
+                            ],
                           ),
                         ),
                       ),

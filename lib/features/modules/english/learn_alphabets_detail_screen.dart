@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
+import 'package:kids_learning_app/services/admin_content_sync.dart';
 
 void main() {
   runApp(const WonderKidsApp());
@@ -24,7 +26,6 @@ class WonderKidsApp extends StatelessWidget {
   }
 }
 
-// Data Model for Letters
 class LetterModel {
   final String capital;
   final String small;
@@ -46,25 +47,145 @@ class LetterModel {
 }
 
 class QuizQuestion {
+  final String id;
   final String questionText;
   final String emoji;
   final String correctAnswer;
   final List options;
+  final bool isAdminItem;
 
   QuizQuestion({
+    required this.id,
     required this.questionText,
     required this.emoji,
     required this.correctAnswer,
     required this.options,
+    this.isAdminItem = false,
   });
+}
+
+String _emojiForWord(String word, {String fallback = '⭐'}) {
+  final w = word.trim().toLowerCase();
+  const map = <String, String>{
+    'apple': '🍎',
+    'ant': '🐜',
+    'ball': '⚽',
+    'bat': '🦇',
+    'bag': '🎒',
+    'banana': '🍌',
+    'bear': '🐻',
+    'bee': '🐝',
+    'bird': '🐦',
+    'book': '📖',
+    'bus': '🚌',
+    'cake': '🎂',
+    'car': '🚗',
+    'cat': '🐱',
+    'cow': '🐄',
+    'cup': '🥤',
+    'dog': '🐶',
+    'doll': '🪆',
+    'duck': '🦆',
+    'egg': '🥚',
+    'elephant': '🐘',
+    'fan': '🪭',
+    'fish': '🐟',
+    'fox': '🦊',
+    'frog': '🐸',
+    'goat': '🐐',
+    'grapes': '🍇',
+    'hat': '🎩',
+    'hen': '🐔',
+    'horse': '🐴',
+    'house': '🏠',
+    'ice cream': '🍦',
+    'igloo': '🏔️',
+    'jam': '🫙',
+    'juice': '🧃',
+    'kangaroo': '🦘',
+    'key': '🔑',
+    'kite': '🪁',
+    'lamp': '💡',
+    'leaf': '🍃',
+    'lion': '🦁',
+    'mango': '🥭',
+    'monkey': '🐒',
+    'moon': '🌙',
+    'nest': '🪹',
+    'orange': '🍊',
+    'owl': '🦉',
+    'panda': '🐼',
+    'pen': '✒️',
+    'penguin': '🐧',
+    'queen': '👑',
+    'rabbit': '🐰',
+    'rain': '🌧️',
+    'ring': '💍',
+    'rose': '🌹',
+    'ship': '🚢',
+    'shoe': '👞',
+    'snake': '🐍',
+    'star': '⭐',
+    'sun': '☀️',
+    'tiger': '🐯',
+    'train': '🚂',
+    'tree': '🌳',
+    'umbrella': '☂️',
+    'van': '🚐',
+    'violin': '🎻',
+    'watch': '⌚',
+    'whale': '🐳',
+    'xylophone': '🪗',
+    'yak': '🐂',
+    'zebra': '🦓',
+  };
+  if (map.containsKey(w)) return map[w]!;
+  for (final entry in map.entries) {
+    if (w.contains(entry.key)) return entry.value;
+  }
+  return fallback;
+}
+
+String _normalizeAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlayGroup}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackIsPlayGroup ? '3-4' : '4-5';
+}
+
+bool _matchesExactAgeGroup(AdminSyncedItem item, String expectedAgeGroup) {
+  final normalized = _normalizeAgeGroup(
+    item.ageGroup,
+    fallbackIsPlayGroup: expectedAgeGroup == '3-4',
+  );
+  if (normalized != expectedAgeGroup) return false;
+
+  final idLower = item.id.trim().toLowerCase();
+  if (expectedAgeGroup == '4-5' &&
+      (idLower.contains('_pg_') || idLower.endsWith('_pg'))) {
+    return false;
+  }
+  if (expectedAgeGroup == '3-4' &&
+      (idLower.contains('_kg_') || idLower.endsWith('_kg'))) {
+    return false;
+  }
+  return true;
 }
 
 bool _resolveIsPlayGroupFromAge(dynamic childAge, dynamic childClass) {
   final String classStr = (childClass ?? '').toString().toLowerCase();
-  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+  if (classStr.contains('kinder') ||
+      classStr.contains('kg') ||
+      classStr.contains('4-5')) {
     return false;
   }
-  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+  if (classStr.contains('play') ||
+      classStr.contains('pg') ||
+      classStr.contains('3-4')) {
     return true;
   }
 
@@ -113,7 +234,8 @@ Future<int> _saveEnglishProgress({
   );
 
   final int effectiveStars = allowedToEarnStars ? starsEarned : 0;
-  final int effectiveCompletedLessons = allowedToEarnStars ? completedLessons : 0;
+  final int effectiveCompletedLessons =
+      allowedToEarnStars ? completedLessons : 0;
 
   if (effectiveStars <= 0 && effectiveCompletedLessons <= 0) {
     return 0;
@@ -132,6 +254,22 @@ Future<int> _saveEnglishProgress({
       totalLessons: totalLessons,
       minutesSpent: minutesSpent,
     );
+
+    unawaited(
+      AdminContentScan.instance.recordProgressAndSync(
+        childId: targetChildId,
+        childName: 'Child',
+        ageGroup: isPlayGroup ? '3-4' : '4-5',
+        moduleId: 'english_abc',
+        itemId: '${baseModuleName}_$ageSuffix',
+        stars: effectiveStars,
+        subjectKey: 'english',
+        subModule: 'learn_alphabets',
+        itemType: baseModuleName.contains('quiz') ? 'quiz' : 'lesson',
+        completedLessonsDelta: effectiveCompletedLessons,
+      ),
+    );
+
     return effectiveStars;
   } catch (e) {
     debugPrint('_saveEnglishProgress error: $e');
@@ -160,16 +298,32 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
   int selectedIndex = 0;
   int totalStars = 0;
   int? _resolvedChildId;
+  List<AdminSyncedItem> _adminLessons = const [];
+  List<AdminSyncedItem> _adminQuizzes = const [];
 
-  // Real Text-To-Speech Engine Setup
   final FlutterTts flutterTts = FlutterTts();
 
   @override
   void initState() {
     super.initState();
     isPlayGroup = _resolveIsPlayGroupFromAge(widget.childAge, widget.childClass);
+    AdminContentScan.instance.syncRevision.addListener(_onAdminSyncChanged);
     _initTts();
     _loadChildStars();
+    _syncAdminContent();
+  }
+
+  void _onAdminSyncChanged() {
+    if (!mounted) return;
+    _syncAdminContent();
+    _loadChildStars();
+  }
+
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onAdminSyncChanged);
+    flutterTts.stop();
+    super.dispose();
   }
 
   Future<void> _loadChildStars() async {
@@ -183,27 +337,83 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
     });
   }
 
+  List<AdminSyncedItem> _strictFilterAdminItems(
+    List<AdminSyncedItem> items, {
+    required String expectedAgeGroup,
+    required String expectedType,
+  }) {
+    return items.where((item) {
+      if (!_matchesExactAgeGroup(item, expectedAgeGroup)) return false;
+      final rawType = item.itemType.trim().toLowerCase();
+      return expectedType == 'quiz'
+          ? (rawType.contains('quiz') || rawType.contains('question'))
+          : (rawType.isEmpty ||
+              rawType.contains('lesson') ||
+              rawType.contains('content'));
+    }).toList();
+  }
+
+  Future<void> _syncAdminContent() async {
+    final ageFilter = isPlayGroup ? '3-4' : '4-5';
+    final rawLessons = await AdminContentScan.instance.fetchFilteredQuizItems(
+      moduleId: 'english_abc',
+      ageGroup: ageFilter,
+      subModule: 'learn_alphabets',
+      itemType: 'lesson',
+    );
+    final rawQuizzes = await AdminContentScan.instance.fetchFilteredQuizItems(
+      moduleId: 'english_abc',
+      ageGroup: ageFilter,
+      subModule: 'learn_alphabets',
+      itemType: 'quiz',
+    );
+
+    final lessons = _strictFilterAdminItems(
+      rawLessons,
+      expectedAgeGroup: ageFilter,
+      expectedType: 'lesson',
+    );
+    final quizzes = _strictFilterAdminItems(
+      rawQuizzes,
+      expectedAgeGroup: ageFilter,
+      expectedType: 'quiz',
+    );
+
+    debugPrint(
+      'EN ABC sync ($ageFilter): lessons=${lessons.length}, quizzes=${quizzes.length}',
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _adminLessons = lessons;
+      _adminQuizzes = quizzes;
+      final totalLen = _mergedAlphabetList().length;
+      if (selectedIndex >= totalLen && totalLen > 0) {
+        selectedIndex = totalLen - 1;
+      }
+    });
+  }
+
   void _initTts() async {
     await flutterTts.setLanguage("en-US");
     await flutterTts.setPitch(1.0);
-    await flutterTts.setSpeechRate(0.5); // Slightly slower for kids
+    await flutterTts.setSpeechRate(0.5);
   }
 
   Future<void> _speakText(String text) async {
-    // Show visual feedback SnackBar
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           '🔊 Playing Audio: "$text"',
-          style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
+          style: const TextStyle(
+              fontFamily: 'Rubik', fontWeight: FontWeight.bold),
         ),
         duration: const Duration(seconds: 1),
         backgroundColor: const Color(0xFF006689),
       ),
     );
 
-    // Play actual speaker audio sound
     await flutterTts.stop();
     await flutterTts.speak(text);
   }
@@ -237,7 +447,40 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
     LetterModel(capital: 'Z', small: 'z', word: 'Zebra', emoji: '🦓', ipa: 'Z is for Zebra', cardColor: const Color(0xFFC2E8FF), textColor: const Color(0xFF006689)),
   ];
 
+  List<LetterModel> _mergedAlphabetList() {
+    if (_adminLessons.isEmpty) return alphabetList;
+    return AdminContentScan.instance.mergeWithBaseList<LetterModel>(
+      baseItems: alphabetList,
+      adminItems: _adminLessons,
+      getId: (item) => item.capital.toLowerCase(),
+      convertItem: (adminItem, existing) {
+        final rawWord = adminItem.questionEn.isNotEmpty
+            ? adminItem.questionEn.trim()
+            : (existing?.word ?? adminItem.id);
+        final keyLetter = adminItem.correctAnswer.trim().isNotEmpty
+            ? adminItem.correctAnswer.trim().substring(0, 1).toUpperCase()
+            : (existing?.capital ?? rawWord.substring(0, 1).toUpperCase());
+        final capital = keyLetter;
+        final small = capital.toLowerCase();
+        final emoji = _emojiForWord(
+          rawWord,
+          fallback: existing?.emoji ?? '⭐',
+        );
+        return LetterModel(
+          capital: capital,
+          small: small,
+          word: rawWord,
+          emoji: emoji,
+          ipa: '$capital is for $rawWord',
+          cardColor: existing?.cardColor ?? const Color(0xFFC2E8FF),
+          textColor: existing?.textColor ?? const Color(0xFF006689),
+        );
+      },
+    );
+  }
+
   void _showMoreAlphabetsSheet() {
+    final fullList = _mergedAlphabetList();
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -246,7 +489,8 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (BuildContext sheetContext) {
-        final List<LetterModel> iToZList = alphabetList.sublist(8);
+        final List<LetterModel> iToZList =
+            fullList.length > 8 ? fullList.sublist(8) : const [];
 
         return Container(
           height: MediaQuery.of(sheetContext).size.height * 0.8,
@@ -334,7 +578,9 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentLetter = alphabetList[selectedIndex];
+    final fullList = _mergedAlphabetList();
+    final safeIndex = selectedIndex.clamp(0, fullList.length - 1);
+    final currentLetter = fullList[safeIndex];
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -344,7 +590,6 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
             constraints: const BoxConstraints(maxWidth: 430),
             child: Column(
               children: [
-                // Clean Header Bar with Navigation Back Arrow
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
                   child: Row(
@@ -376,24 +621,20 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                           ),
                         ],
                       ),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFDDB6),
-                              borderRadius: BorderRadius.circular(20),
-                              boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 3), blurRadius: 0)],
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.star, color: Color(0xFF845400), size: 16),
-                                const SizedBox(width: 4),
-                                Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13)),
-                              ],
-                            ),
-                          ),
-                        ],
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFDDB6),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: const [BoxShadow(color: Color(0xFFFFB958), offset: Offset(0, 3), blurRadius: 0)],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.star, color: Color(0xFF845400), size: 16),
+                            const SizedBox(width: 4),
+                            Text('$totalStars', style: const TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold, fontSize: 13)),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -414,7 +655,10 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                             children: [
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => isPlayGroup = true),
+                                  onTap: () {
+                                    setState(() => isPlayGroup = true);
+                                    _syncAdminContent();
+                                  },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(vertical: 8),
                                     decoration: BoxDecoration(
@@ -431,7 +675,10 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                               ),
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => isPlayGroup = false),
+                                  onTap: () {
+                                    setState(() => isPlayGroup = false);
+                                    _syncAdminContent();
+                                  },
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(vertical: 8),
                                     decoration: BoxDecoration(
@@ -465,7 +712,7 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(color: const Color(0xFF73FDA3), borderRadius: BorderRadius.circular(20)),
-                                    child: Text('Letter ${selectedIndex + 1} of 26', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
+                                    child: Text('Letter ${safeIndex + 1} of ${fullList.length}', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
                                   ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -485,10 +732,7 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(
-                                    currentLetter.emoji,
-                                    style: const TextStyle(fontSize: 80),
-                                  ),
+                                  child: Text(currentLetter.emoji, style: const TextStyle(fontSize: 80)),
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -531,7 +775,7 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(color: const Color(0xFFEAE8E2), borderRadius: BorderRadius.circular(12)),
-                              child: const Text('26 Total', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
+                              child: Text('${fullList.length} Total', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF3E484F))),
                             ),
                           ],
                         ),
@@ -569,8 +813,8 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                               );
                             }
 
-                            final item = alphabetList[index];
-                            final isSelected = selectedIndex == index;
+                            final item = fullList[index];
+                            final isSelected = safeIndex == index;
 
                             return GestureDetector(
                               onTap: () {
@@ -623,7 +867,8 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
                               MaterialPageRoute(
                                 builder: (context) => LetterQuizScreen(
                                   isPlayGroup: isPlayGroup,
-                                  alphabetList: alphabetList,
+                                  alphabetList: fullList,
+                                  extraAdminQuizzes: _adminQuizzes,
                                   childId: _resolvedChildId ?? widget.childId,
                                   childAge: widget.childAge,
                                   childClass: widget.childClass,
@@ -686,7 +931,6 @@ class _LearnAlphabetsScreenState extends State<LearnAlphabetsScreen> {
   }
 }
 
-// ================= TRACING SCREEN =================
 class TracingScreen extends StatefulWidget {
   final LetterModel letter;
   final bool isPlayGroup;
@@ -709,6 +953,7 @@ class TracingScreen extends StatefulWidget {
 
 class _TracingScreenState extends State<TracingScreen> {
   final List<Offset?> points = [];
+  final GlobalKey _traceKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -755,19 +1000,19 @@ class _TracingScreenState extends State<TracingScreen> {
                             borderRadius: BorderRadius.circular(28),
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
+                              onPanStart: (details) {
+                                final box = _traceKey.currentContext?.findRenderObject() as RenderBox?;
+                                if (box == null) return;
+                                setState(() => points.add(box.globalToLocal(details.globalPosition)));
+                              },
                               onPanUpdate: (details) {
-                                setState(() {
-                                  RenderBox renderBox = context.findRenderObject() as RenderBox;
-                                  Offset localPosition = renderBox.globalToLocal(details.globalPosition);
-                                  points.add(localPosition);
-                                });
+                                final box = _traceKey.currentContext?.findRenderObject() as RenderBox?;
+                                if (box == null) return;
+                                setState(() => points.add(box.globalToLocal(details.globalPosition)));
                               },
-                              onPanEnd: (details) {
-                                setState(() {
-                                  points.add(null);
-                                });
-                              },
+                              onPanEnd: (_) => setState(() => points.add(null)),
                               child: Container(
+                                key: _traceKey,
                                 width: double.infinity,
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -873,10 +1118,10 @@ class TracingPainter extends CustomPainter {
   }
 }
 
-// ================= LETTER QUIZ SCREEN =================
 class LetterQuizScreen extends StatefulWidget {
   final bool isPlayGroup;
   final List<LetterModel> alphabetList;
+  final List<AdminSyncedItem> extraAdminQuizzes;
   final int? childId;
   final dynamic childAge;
   final String? childClass;
@@ -885,6 +1130,7 @@ class LetterQuizScreen extends StatefulWidget {
     Key? key,
     required this.isPlayGroup,
     required this.alphabetList,
+    this.extraAdminQuizzes = const [],
     this.childId,
     this.childAge,
     this.childClass,
@@ -901,35 +1147,166 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
   String? selectedOption;
   bool isAnswered = false;
   late List<QuizQuestion> activeQuestions;
+  late List<AdminSyncedItem> _liveAdminQuizzes;
 
   @override
   void initState() {
     super.initState();
+    _liveAdminQuizzes = List<AdminSyncedItem>.from(widget.extraAdminQuizzes);
+    AdminContentScan.instance.syncRevision.addListener(_onQuizSyncChanged);
     _initializeQuiz();
+    unawaited(_refreshAdminQuizzesFromSync());
+  }
+
+  void _onQuizSyncChanged() {
+    if (!mounted) return;
+    unawaited(_refreshAdminQuizzesFromSync());
+  }
+
+  Future<void> _refreshAdminQuizzesFromSync() async {
+    try {
+      final ageFilter = widget.isPlayGroup ? '3-4' : '4-5';
+      final fetched = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'english_abc',
+        ageGroup: ageFilter,
+        subModule: 'learn_alphabets',
+        itemType: 'quiz',
+      );
+      final filtered = fetched.where((item) {
+        if (!_matchesExactAgeGroup(item, ageFilter)) return false;
+        final rawType = item.itemType.trim().toLowerCase();
+        return rawType.isEmpty ||
+            rawType.contains('quiz') ||
+            rawType.contains('question');
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        _liveAdminQuizzes = filtered;
+        _initializeQuiz();
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onQuizSyncChanged);
+    super.dispose();
   }
 
   void _initializeQuiz() {
-    List<QuizQuestion> allPool = [];
+    final String expectedAgeGroup = widget.isPlayGroup ? '3-4' : '4-5';
+    final List<QuizQuestion> adminQuestions = [];
 
+    for (final adminQ in _liveAdminQuizzes) {
+      if (!_matchesExactAgeGroup(adminQ, expectedAgeGroup)) continue;
+
+      final itemType = adminQ.itemType.trim().toLowerCase();
+      if (itemType.isNotEmpty &&
+          !itemType.contains('quiz') &&
+          !itemType.contains('question')) {
+        continue;
+      }
+
+      final opts = adminQ.options
+          .map((o) => o.trim())
+          .where((o) => o.isNotEmpty)
+          .toList();
+      final fallbackOpts = <String>[
+        if (adminQ.correctAnswer.trim().isNotEmpty)
+          adminQ.correctAnswer.trim(),
+        'Apple',
+        'Ball',
+      ];
+      final effectiveOpts = opts.isNotEmpty ? opts : fallbackOpts;
+
+      final mappedOpts = effectiveOpts.map((word) {
+        final ch = word.isNotEmpty ? word.substring(0, 1).toUpperCase() : 'A';
+        return <String, String>{
+          'word': word,
+          'label': widget.isPlayGroup
+              ? '$ch${ch.toLowerCase()} ($word)'
+              : word.split('').join(' - '),
+        };
+      }).toList();
+
+      final correct = adminQ.correctAnswer.trim().isNotEmpty
+          ? adminQ.correctAnswer.trim()
+          : mappedOpts.first['word']!;
+
+      adminQuestions.add(
+        QuizQuestion(
+          id: adminQ.id,
+          questionText: adminQ.questionEn.isNotEmpty
+              ? adminQ.questionEn
+              : (widget.isPlayGroup
+                  ? 'Which word starts with this emoji?'
+                  : 'Select the correct spelling:'),
+          emoji: _emojiForWord(correct, fallback: '⭐'),
+          correctAnswer: correct,
+          options: mappedOpts,
+          isAdminItem: true,
+        ),
+      );
+    }
+
+    // Always build the 10-question default pool first
+    final List<QuizQuestion> basePool = [];
     for (var item in widget.alphabetList) {
-      List<LetterModel> otherLetters = widget.alphabetList.where((l) => l.word != item.word).toList()..shuffle(Random());
+      List<LetterModel> otherLetters =
+          widget.alphabetList.where((l) => l.word != item.word).toList()
+            ..shuffle(Random());
+      if (otherLetters.length < 2) continue;
       List currentOptions = [
-        {'word': item.word, 'label': widget.isPlayGroup ? '${item.capital}${item.small} (${item.word})' : item.word.split('').join(' - ')},
-        {'word': otherLetters[0].word, 'label': widget.isPlayGroup ? '${otherLetters[0].capital}${otherLetters[0].small} (${otherLetters[0].word})' : otherLetters[0].word.split('').join(' - ')},
-        {'word': otherLetters[1].word, 'label': widget.isPlayGroup ? '${otherLetters[1].capital}${otherLetters[1].small} (${otherLetters[1].word})' : otherLetters[1].word.split('').join(' - ')},
+        {
+          'word': item.word,
+          'label': widget.isPlayGroup
+              ? '${item.capital}${item.small} (${item.word})'
+              : item.word.split('').join(' - ')
+        },
+        {
+          'word': otherLetters[0].word,
+          'label': widget.isPlayGroup
+              ? '${otherLetters[0].capital}${otherLetters[0].small} (${otherLetters[0].word})'
+              : otherLetters[0].word.split('').join(' - ')
+        },
+        {
+          'word': otherLetters[1].word,
+          'label': widget.isPlayGroup
+              ? '${otherLetters[1].capital}${otherLetters[1].small} (${otherLetters[1].word})'
+              : otherLetters[1].word.split('').join(' - ')
+        },
       ];
       currentOptions.shuffle(Random());
 
-      allPool.add(QuizQuestion(
-        questionText: widget.isPlayGroup ? 'Which word starts with this emoji?' : 'Select the correct spelling:',
-        emoji: item.emoji,
-        correctAnswer: item.word,
-        options: currentOptions,
-      ));
+      basePool.add(
+        QuizQuestion(
+          id: 'base_${item.capital.toLowerCase()}',
+          questionText: widget.isPlayGroup
+              ? 'Which word starts with this emoji?'
+              : 'Select the correct spelling:',
+          emoji: item.emoji,
+          correctAnswer: item.word,
+          options: currentOptions,
+        ),
+      );
     }
 
-    allPool.shuffle(Random());
-    activeQuestions = allPool.sublist(0, 10);
+    basePool.shuffle(Random());
+    final baseCount = basePool.length >= 10 ? 10 : basePool.length;
+    final baseTen = basePool.sublist(0, baseCount);
+
+    // Deduplicate admin items by ID first, never dropping them just because baseTen has a similar word
+    final seenIds = baseTen.map((q) => q.id.toLowerCase()).toSet();
+    final uniqueAdmin = <QuizQuestion>[];
+    for (final q in adminQuestions) {
+      final key = q.id.trim().toLowerCase();
+      if (key.isNotEmpty && seenIds.contains(key)) continue;
+      if (key.isNotEmpty) seenIds.add(key);
+      uniqueAdmin.add(q);
+    }
+
+    activeQuestions = [...baseTen, ...uniqueAdmin];
     currentQuestionIndex = 0;
     userScore = 0;
     earnedStarsTotal = 0;
@@ -993,7 +1370,7 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('You scored $userScore out of 10!', style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+            Text('You scored $userScore out of ${activeQuestions.length}!', style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(10),
@@ -1092,7 +1469,7 @@ class _LetterQuizScreenState extends State<LetterQuizScreen> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                               decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(20)),
-                              child: Text('Question ${currentQuestionIndex + 1} of 10 🌟', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
+                              child: Text('Question ${currentQuestionIndex + 1} of ${activeQuestions.length} 🌟', style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF006689))),
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

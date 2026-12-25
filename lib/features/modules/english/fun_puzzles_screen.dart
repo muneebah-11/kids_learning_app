@@ -53,6 +53,17 @@ class PuzzleActivityData {
   }
 }
 
+String _normalizePuzzleAgeGroup(dynamic rawAgeGroup, {required String fallbackGrade}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackGrade == 'playgroup' ? '3-4' : '4-5';
+}
+
 class FunActivitiesPuzzlesScreen extends StatefulWidget {
   final int? childId;
   final int? initialStars;
@@ -293,17 +304,46 @@ class _FunActivitiesPuzzlesScreenState
 
   Future<void> _syncAdminPuzzleItems() async {
     try {
-      final ageCode = _currentGrade == 'playgroup' ? '3-4' : '4-5';
-      final adminItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+      final gradeSnapshot = _currentGrade;
+      final ageCode = gradeSnapshot == 'playgroup' ? '3-4' : '4-5';
+      final baseList = gradeSnapshot == 'playgroup'
+          ? _playGroupActivities
+          : _kindergartenActivities;
+
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
         moduleId: 'english_abc',
         ageGroup: ageCode,
         subModule: 'fun_puzzles',
       );
-      if (!mounted || adminItems.isEmpty) return;
+      if (!mounted) return;
 
-      final baseList = _currentGrade == 'playgroup'
-          ? _playGroupActivities
-          : _kindergartenActivities;
+      final adminItems = rawItems.where((item) {
+        try {
+          final itemType =
+              (item as dynamic).itemType?.toString().toLowerCase() ?? 'puzzle';
+          if (itemType != 'puzzle' && itemType != 'quiz' && itemType != 'lesson') {
+            return false;
+          }
+          final itemAge = _normalizePuzzleAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackGrade: gradeSnapshot,
+          );
+          return itemAge == ageCode;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      if (adminItems.isEmpty) {
+        setState(() {
+          if (gradeSnapshot == 'playgroup') {
+            _mergedPlayGroup = List<PuzzleActivityData>.from(baseList);
+          } else {
+            _mergedKindergarten = List<PuzzleActivityData>.from(baseList);
+          }
+        });
+        return;
+      }
 
       final merged =
           AdminContentScan.instance.mergeWithBaseList<PuzzleActivityData>(
@@ -336,7 +376,7 @@ class _FunActivitiesPuzzlesScreenState
 
       if (!mounted) return;
       setState(() {
-        if (_currentGrade == 'playgroup') {
+        if (gradeSnapshot == 'playgroup') {
           _mergedPlayGroup = merged;
         } else {
           _mergedKindergarten = merged;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/database/database_helper.dart';
 import '../../../main.dart';
+import '../../../services/admin_content_sync.dart';
 import 'settings/account_language_screen.dart';
 import 'settings/display_screen.dart';
 import 'settings/session_screen.dart';
@@ -262,9 +263,37 @@ class _ParentSettingsScreenState extends State<ParentSettingsScreen>
     });
     _syncSpinCtrl.repeat();
 
+    Future<String?> combinedSync() async {
+      final syncedOnline = await AdminContentScan.instance.forceSyncFromSettings(
+        preferServer: true,
+      );
+      String? customMsg;
+      if (widget.onSyncUpdates != null) {
+        try {
+          customMsg = await widget.onSyncUpdates!.call();
+        } catch (_) {
+          customMsg = null;
+        }
+      }
+      final scanStatus = AdminContentScan.instance.lastSyncStatus.value;
+      if (customMsg != null && customMsg.trim().isNotEmpty) {
+        return customMsg.trim();
+      }
+      if (scanStatus != null && scanStatus.trim().isNotEmpty) {
+        return scanStatus.trim();
+      }
+      return syncedOnline
+          ? (isUr
+              ? 'اپڈیٹڈ • آف لائن تیار (ابھی سنک ہوا)'
+              : 'Up to date • Offline ready (Synced just now)')
+          : (isUr
+              ? 'آف لائن کیش فعال • محفوظ شدہ مواد تیار'
+              : 'Offline cache active • Saved content ready');
+    }
+
     final statusText = await SupportUpdatesController.checkUpdates(
       isUrdu: isUr,
-      onSyncUpdates: widget.onSyncUpdates,
+      onSyncUpdates: combinedSync,
     );
 
     if (!mounted) return;
@@ -275,11 +304,7 @@ class _ParentSettingsScreenState extends State<ParentSettingsScreen>
       _isSyncing = false;
       _syncSubtitle = statusText;
     });
-    _showToast(
-      isUr
-          ? 'تمام اسباق اور آڈیو اپڈیٹ ہیں'
-          : 'All lessons & audio are up to date',
-    );
+    _showToast(statusText);
   }
 
   Widget _buildMobileTopHeader(bool isUrdu) {

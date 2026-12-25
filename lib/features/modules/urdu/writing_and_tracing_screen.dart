@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
+import '../../../../services/admin_content_sync.dart';
 
 class TracingLetterModel {
   final String char;
@@ -8,6 +9,7 @@ class TracingLetterModel {
   final String urduWord;
   final String enWord;
   final String emoji;
+  final String? sourceAgeGroup; // '3-4' | '4-5' | null (base)
 
   const TracingLetterModel({
     required this.char,
@@ -15,6 +17,7 @@ class TracingLetterModel {
     required this.urduWord,
     required this.enWord,
     required this.emoji,
+    this.sourceAgeGroup,
   });
 }
 
@@ -64,7 +67,8 @@ class WritingAndTracingScreen extends StatefulWidget {
   }) : super(key: key);
 
   @override
-  State<WritingAndTracingScreen> createState() => _WritingAndTracingScreenState();
+  State<WritingAndTracingScreen> createState() =>
+      _WritingAndTracingScreenState();
 }
 
 class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
@@ -72,6 +76,9 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
   late String childAllowedGrade; // 'pg' | 'kg' based on child's age/class
   int currentLetterIndex = 0;
   int totalStars = 0;
+
+  List<TracingLetterModel> _adminPgLetters = [];
+  List<TracingLetterModel> _adminKgLetters = [];
 
   Color selectedColor = const Color(0xFF006689); // Default Teal
   List<DrawnLine> lines = [];
@@ -126,9 +133,26 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     TracingLetterModel(char: 'ے', name: 'Badi Yeh', urduWord: 'لڑکے', enWord: 'Larkay • Boys', emoji: '👦'),
   ];
 
-  List<TracingLetterModel> get currentList =>
-      currentGrade == 'pg' ? pgLetters : kgLetters;
-  TracingLetterModel get currentLetter => currentList[currentLetterIndex];
+  List<TracingLetterModel> get currentList => currentGrade == 'pg'
+      ? _mergeUniqueLetters(pgLetters, _adminPgLetters)
+      : _mergeUniqueLetters(kgLetters, _adminKgLetters);
+
+  List<TracingLetterModel> _mergeUniqueLetters(
+    List<TracingLetterModel> base,
+    List<TracingLetterModel> admin,
+  ) {
+    final map = <String, TracingLetterModel>{};
+    for (final item in base) {
+      map[item.char.trim()] = item;
+    }
+    for (final item in admin) {
+      map[item.char.trim()] = item;
+    }
+    return map.values.toList();
+  }
+
+  TracingLetterModel get currentLetter =>
+      currentList[currentLetterIndex.clamp(0, currentList.length - 1)];
 
   bool get _canEarnStarsInCurrentGrade => currentGrade == childAllowedGrade;
 
@@ -138,7 +162,69 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
     childAllowedGrade =
         _resolveTracingGradeFromAge(widget.childAge, widget.childClass);
     currentGrade = childAllowedGrade;
+    AdminContentScan.instance.syncRevision.addListener(_onAdminSyncRevision);
     _loadUserProgressFromDatabase();
+    _syncAdminTracingLetters();
+  }
+
+  void _onAdminSyncRevision() {
+    if (!mounted) return;
+    _syncAdminTracingLetters();
+  }
+
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onAdminSyncRevision);
+    super.dispose();
+  }
+
+  Future<void> _syncAdminTracingLetters() async {
+    try {
+      final pgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'urdu',
+        ageGroup: '3-4',
+        subModule: 'tracing',
+      );
+      final kgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'urdu',
+        ageGroup: '4-5',
+        subModule: 'tracing',
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _adminPgLetters = _parseTracingLetters(pgItems, sourceAgeGroup: '3-4');
+        _adminKgLetters = _parseTracingLetters(kgItems, sourceAgeGroup: '4-5');
+        if (currentLetterIndex >= currentList.length) {
+          currentLetterIndex = 0;
+        }
+      });
+    } catch (e) {
+      debugPrint('Urdu Tracing admin sync error: $e');
+    }
+  }
+
+  List<TracingLetterModel> _parseTracingLetters(
+    List<AdminSyncedItem> items, {
+    required String sourceAgeGroup,
+  }) {
+    final letters = <TracingLetterModel>[];
+    for (final item in items) {
+      final char = (item.titleUr.isNotEmpty ? item.titleUr : item.questionUr)
+          .trim();
+      if (char.isEmpty) continue;
+      letters.add(
+        TracingLetterModel(
+          char: char,
+          name: item.titleEn.isNotEmpty ? item.titleEn : 'Admin Letter',
+          urduWord: item.correctAnswer.isNotEmpty ? item.correctAnswer : 'لفظ',
+          enWord: item.questionEn.isNotEmpty ? item.questionEn : 'Admin Content',
+          emoji: item.imagePath.isNotEmpty ? item.imagePath : '✏️',
+          sourceAgeGroup: sourceAgeGroup,
+        ),
+      );
+    }
+    return letters;
   }
 
   Future<void> _loadUserProgressFromDatabase() async {
@@ -165,8 +251,7 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
       await db_helper.DatabaseHelper.instance.database;
       final int childId = await _resolveTracingChildId(widget.childId);
       final String suffix = currentGrade == 'kg' ? 'kg' : 'pg';
-      final String moduleKey =
-          'urdu_tracing_${suffix}_${currentLetter.char}';
+      final String moduleKey = 'urdu_tracing_${suffix}_${currentLetter.char}';
 
       await db_helper.DatabaseHelper.instance.saveChildProgress(
         childId: childId,
@@ -184,6 +269,21 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
       setState(() {
         totalStars = updatedReport.totalStars;
       });
+
+     unawaited(
+        AdminContentScan.instance.recordProgressAndSync(
+          childId: childId,
+          childName: 'Child',
+          ageGroup: currentGrade == 'kg' ? '4-5' : '3-4',
+          moduleId: 'urdu',
+          itemId: moduleKey,
+          stars: addedStars,
+          subjectKey: 'urdu_haroof',
+          subModule: 'tracing',
+          itemType: 'lesson',
+          completedLessonsDelta: 1,
+        ),
+      );
       return true;
     } catch (e) {
       debugPrint("Database update error: $e");
@@ -228,7 +328,7 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
 
     final double dx = maxX - minX;
     final double dy = maxY - minY;
-    final String ch = currentLetter.char;
+    final String ch = currentLetter.char.trim();
 
     if (ch == 'ا') {
       return dy >= 35.0 && dy >= dx * 0.8;
@@ -330,7 +430,9 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
 
     final bool earned = await _updateDatabaseStars(10);
     if (!earned) {
-      _showToast('اس سیکشن کے سٹارز آپ کی پروفائل میں شامل نہیں ہوں گے؛ اپنے سیکشن میں کام کریں');
+      _showToast(
+        'اس سیکشن کے سٹارز آپ کی پروفائل میں شامل نہیں ہوں گے؛ اپنے سیکشن میں کام کریں',
+      );
       return;
     }
 
@@ -449,10 +551,10 @@ class _WritingAndTracingScreenState extends State<WritingAndTracingScreen> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Column(
+                            const Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
-                              children: const [
+                              children: [
                                 Text(
                                   'Tracing & Write',
                                   style: TextStyle(

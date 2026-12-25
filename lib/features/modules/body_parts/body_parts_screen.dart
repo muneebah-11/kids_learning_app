@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 class _LocalizedPartText {
   final String name;
@@ -138,6 +139,10 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
   String _activePart = 'eyes';
   final Set<String> _earnedExploreParts = {};
 
+  List<_BodyPartInfo> _adminPgParts = [];
+  List<_BodyPartInfo> _adminKgParts = [];
+  List<_QuickMatchRound> _adminKgMatchRounds = [];
+
   late final AnimationController _starBounceCtrl;
   late final Animation<double> _starBounceAnim;
   late final AnimationController _pulseCtrl;
@@ -187,7 +192,7 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
   int _assembleStepIdx = 0;
   String? _assembleSequenceError;
 
-  static const List<_QuickMatchRound> _quickMatchRounds = [
+  static const List<_QuickMatchRound> _baseQuickMatchRounds = [
     _QuickMatchRound(
       enQuestion: 'What do Knees do?',
       enOptions: ['Bend & Run', 'Hear Music', 'Smell Flowers'],
@@ -548,6 +553,16 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
     ),
   ];
 
+  List<_BodyPartInfo> get _activePartsList {
+    final base = _gradePartsData[_currentGrade] ?? _gradePartsData['playgroup']!;
+    final extras =
+        _currentGrade == 'kindergarten' ? _adminKgParts : _adminPgParts;
+    return [...base, ...extras];
+  }
+
+  List<_QuickMatchRound> get _activeQuickMatchRounds =>
+      [..._baseQuickMatchRounds, ..._adminKgMatchRounds];
+
   @override
   void initState() {
     super.initState();
@@ -571,6 +586,127 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
 
     _initTts();
     _loadChildAndProgress();
+    _syncAdminBodyPartsContent();
+  }
+
+  Future<void> _syncAdminBodyPartsContent() async {
+    try {
+      final dynamic syncService = AdminContentScan.instance;
+      // Strictly isolated by age group: 3-4 (PG) vs 4-5 (KG)
+      final pgPartsRaw = await _safeFetchItems(syncService, '3-4', 'parts');
+      final kgPartsRaw = await _safeFetchItems(syncService, '4-5', 'parts');
+      final kgQuizRaw = await _safeFetchItems(syncService, '4-5', 'quiz');
+
+      if (!mounted) return;
+      setState(() {
+        _adminPgParts = _parseParts(pgPartsRaw, expectedGroup: '3-4');
+        _adminKgParts = _parseParts(kgPartsRaw, expectedGroup: '4-5');
+        _adminKgMatchRounds = _parseMatchRounds(kgQuizRaw);
+        if (_quickMatchIdx >= _activeQuickMatchRounds.length) {
+          _quickMatchIdx = 0;
+        }
+      });
+    } catch (e) {
+      debugPrint('BodyParts admin sync error: $e');
+    }
+  }
+
+  Future<List<dynamic>> _safeFetchItems(
+    dynamic syncService,
+    String ageGroup,
+    String subModule,
+  ) async {
+    try {
+      final res = await syncService.fetchFilteredQuizItems(
+        moduleId: 'body_parts',
+        ageGroup: ageGroup,
+        subModule: subModule,
+      );
+      if (res is List) return res;
+    } catch (_) {}
+    return const [];
+  }
+
+  List<_BodyPartInfo> _parseParts(
+    List<dynamic> rawItems, {
+    required String expectedGroup,
+  }) {
+    final items = <_BodyPartInfo>[];
+    for (int i = 0; i < rawItems.length; i++) {
+      final raw = rawItems[i];
+      if (raw is Map<String, dynamic>) {
+        final group = (raw['ageGroup'] ?? expectedGroup).toString().trim();
+        if (group.isNotEmpty && group != expectedGroup) continue;
+
+        final nameEn = (raw['nameEn'] ?? raw['title'] ?? '').toString().trim();
+        final nameUr =
+            (raw['nameUr'] ?? raw['questionUr'] ?? nameEn).toString().trim();
+        if (nameEn.isEmpty && nameUr.isEmpty) continue;
+
+        final key = (raw['id'] ?? 'admin_${expectedGroup}_$i').toString();
+        items.add(
+          _BodyPartInfo(
+            key: key,
+            icon: Icons.star_rounded,
+            en: _LocalizedPartText(
+              name: nameEn.isEmpty ? nameUr : nameEn,
+              caption: (raw['captionEn'] ?? 'This is my $nameEn!').toString(),
+              shortDesc: (raw['descEn'] ?? 'Admin body part').toString(),
+            ),
+            ur: _LocalizedPartText(
+              name: nameUr.isEmpty ? nameEn : nameUr,
+              caption: (raw['captionUr'] ?? 'یہ $nameUr ہے!').toString(),
+              shortDesc: (raw['descUr'] ?? 'نیا حصہ').toString(),
+            ),
+            fromNorm: const Offset(180 / 360, 190 / 380),
+            toNorm: const Offset(180 / 360, 190 / 380),
+            zoomAlignment: Alignment.center,
+            zoomScale: 2.2,
+            palette: const _BodyPartCardPalette(
+              cardBg: Color(0xFFFFF8E1),
+              borderColor: Color(0xFFFFE082),
+              badgeBg: Color(0xFFFFDDB6),
+              iconColor: Color(0xFF845400),
+            ),
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  List<_QuickMatchRound> _parseMatchRounds(List<dynamic> rawItems) {
+    final rounds = <_QuickMatchRound>[];
+    for (final raw in rawItems) {
+      if (raw is Map<String, dynamic>) {
+        final group = (raw['ageGroup'] ?? '4-5').toString().trim();
+        if (group.isNotEmpty && group != '4-5') continue;
+
+        final qEn = (raw['questionEn'] ?? raw['question'] ?? '').toString().trim();
+        final qUr = (raw['questionUr'] ?? qEn).toString().trim();
+        final optsEn = (raw['optionsEn'] is List)
+            ? (raw['optionsEn'] as List).map((e) => e.toString()).toList()
+            : const <String>[];
+        final optsUr = (raw['optionsUr'] is List)
+            ? (raw['optionsUr'] as List).map((e) => e.toString()).toList()
+            : optsEn;
+        if (qEn.isEmpty || optsEn.length < 3) continue;
+
+        final correctIdx = (raw['correctIndex'] is int)
+            ? (raw['correctIndex'] as int).clamp(0, 2)
+            : 0;
+        rounds.add(
+          _QuickMatchRound(
+            enQuestion: qEn,
+            enOptions: optsEn.take(3).toList(),
+            urQuestion: qUr,
+            urOptions: optsUr.length >= 3 ? optsUr.take(3).toList() : optsEn.take(3).toList(),
+            correctIndex: correctIdx,
+          ),
+        );
+      }
+    }
+    return rounds;
   }
 
   Future<void> _initTts() async {
@@ -601,6 +737,7 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
     if (oldWidget.childId != widget.childId) {
       _earnedExploreParts.clear();
       _loadChildAndProgress();
+      _syncAdminBodyPartsContent();
     }
   }
 
@@ -758,9 +895,6 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
     }
   }
 
-  List<_BodyPartInfo> get _activePartsList =>
-      _gradePartsData[_currentGrade] ?? _gradePartsData['playgroup']!;
-
   _BodyPartInfo get _selectedPartInfo {
     for (final item in _activePartsList) {
       if (item.key == _activePart) return item;
@@ -769,7 +903,7 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
   }
 
   _BodyPartInfo _playGroupPartByKey(String key) {
-    final pgList = _gradePartsData['playgroup']!;
+    final pgList = [..._gradePartsData['playgroup']!, ..._adminPgParts];
     for (final item in pgList) {
       if (item.key == key) return item;
     }
@@ -1021,7 +1155,9 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
       );
     } else {
       _speakText(
-        _currentLang == 'en' ? '$attachedLabel attached!' : '$attachedLabel لگ گیا!',
+        _currentLang == 'en'
+            ? '$attachedLabel attached!'
+            : '$attachedLabel لگ گیا!',
         playChime: true,
       );
     }
@@ -1036,7 +1172,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
 
   void _onQuickMatchOptionTap(int optionIdx) {
     if (_quickMatchDone) return;
-    final round = _quickMatchRounds[_quickMatchIdx];
+    final rounds = _activeQuickMatchRounds;
+    final round = rounds[_quickMatchIdx];
 
     if (optionIdx == round.correctIndex) {
       setState(() {
@@ -1055,7 +1192,7 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
       _quickMatchTimer?.cancel();
       _quickMatchTimer = Timer(const Duration(milliseconds: 750), () {
         if (!mounted) return;
-        if (_quickMatchIdx < _quickMatchRounds.length - 1) {
+        if (_quickMatchIdx < rounds.length - 1) {
           setState(() {
             _quickMatchIdx++;
             _highlightedOptionIdx = null;
@@ -1073,8 +1210,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
               amount: 10,
               targetGrade: 'kindergarten',
               moduleName: 'body_parts_quick_match',
-              completedLessons: _quickMatchRounds.length,
-              totalLessons: _quickMatchRounds.length,
+              completedLessons: rounds.length,
+              totalLessons: rounds.length,
               minutesSpent: 1,
             );
           } else {
@@ -1137,6 +1274,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
     final partsList = _activePartsList;
     final selectedPart = _selectedPartInfo;
     final selectedLocalized = selectedPart.byLang(_currentLang);
+    final rounds = _activeQuickMatchRounds;
+    final currentRound = rounds[_quickMatchIdx];
 
     return Scaffold(
       backgroundColor: const Color(0xFFECEAE3),
@@ -1445,8 +1584,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                                     ),
                                     child: Text(
                                       _currentLang == 'en'
-                                          ? '6 Parts'
-                                          : '6 حصے',
+                                          ? '${partsList.length} Parts'
+                                          : '${partsList.length} حصے',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -1770,7 +1909,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: pal.borderColor.withValues(alpha: 0.35),
+                                    color:
+                                        pal.borderColor.withValues(alpha: 0.35),
                                     blurRadius: 12,
                                     offset: const Offset(0, 4),
                                   ),
@@ -2443,12 +2583,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                                         borderRadius: BorderRadius.circular(999),
                                         onTap: () {
                                           final q = _currentLang == 'en'
-                                              ? _quickMatchRounds[
-                                                      _quickMatchIdx]
-                                                  .enQuestion
-                                              : _quickMatchRounds[
-                                                      _quickMatchIdx]
-                                                  .urQuestion;
+                                              ? currentRound.enQuestion
+                                              : currentRound.urQuestion;
                                           _speakText(q);
                                         },
                                         child: Container(
@@ -2499,10 +2635,8 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                                     Expanded(
                                       child: Text(
                                         _currentLang == 'en'
-                                            ? _quickMatchRounds[_quickMatchIdx]
-                                                .enQuestion
-                                            : _quickMatchRounds[_quickMatchIdx]
-                                                .urQuestion,
+                                            ? currentRound.enQuestion
+                                            : currentRound.urQuestion,
                                         style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w700,
@@ -2519,7 +2653,7 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                                         borderRadius: BorderRadius.circular(999),
                                       ),
                                       child: Text(
-                                        '${_quickMatchIdx + 1}/3',
+                                        '${_quickMatchIdx + 1}/${rounds.length}',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -2545,10 +2679,9 @@ class _BodyPartsRecognitionScreenState extends State<BodyPartsRecognitionScreen>
                               ],
                               const SizedBox(height: 12),
                               ...List.generate(3, (idx) {
-                                final round = _quickMatchRounds[_quickMatchIdx];
                                 final optText = _currentLang == 'en'
-                                    ? round.enOptions[idx]
-                                    : round.urOptions[idx];
+                                    ? currentRound.enOptions[idx]
+                                    : currentRound.urOptions[idx];
                                 final isCorrectHighlight =
                                     _highlightedOptionIdx == idx;
                                 final isErrHighlight = _errorOptionIdx == idx;

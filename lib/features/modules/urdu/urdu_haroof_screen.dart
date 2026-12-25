@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart' as db_helper;
+import '../../../../services/admin_content_sync.dart';
 
 class HaroofModel {
   final String id;
@@ -26,16 +27,20 @@ class HaroofModel {
 }
 
 class QuizQuestion {
+  final String id;
   final String emoji;
   final String questionTitle;
   final List<String> options;
   final int correctAnswerIndex;
+  final String grade; // 'pg' | 'kg'
 
   const QuizQuestion({
+    required this.id,
     required this.emoji,
     required this.questionTitle,
     required this.options,
     required this.correctAnswerIndex,
+    required this.grade,
   });
 }
 
@@ -98,6 +103,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
 
   int selectedIndex = 0;
 
+  // Dynamic Admin-Synced Content & Quizzes (strictly separated by age group)
+  List<HaroofModel> _adminPgLetters = [];
+  List<HaroofModel> _adminKgLetters = [];
+  List<QuizQuestion> _adminPgQuizzes = [];
+  List<QuizQuestion> _adminKgQuizzes = [];
+
   // Quiz States for PG & KG
   int pgQuizIndex = 0;
   int? pgSelectedOption;
@@ -111,75 +122,287 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
   String? kgFeedbackMessage;
   bool kgIsErrorFeedback = false;
 
-  // Play Group Quiz Questions
+  static const List<List<Color>> _pastelPalette = [
+    [Color(0xFFC2E8FF), Color(0xFF004D68)],
+    [Color(0xFFFFDDB6), Color(0xFF643F00)],
+    [Color(0xFFC5E8CF), Color(0xFF005229)],
+    [Color(0xFFE7D6FF), Color(0xFF4E2B7A)],
+    [Color(0xFFFFE0EC), Color(0xFF7A1C4B)],
+  ];
+
+  // Play Group Quiz Questions (3-4 Years)
   final List<QuizQuestion> pgQuizQuestions = const [
     QuizQuestion(
+      id: 'pg-q-1',
       emoji: '🌳',
       questionTitle: 'درست الفاظ کی نشاندہی کریں:',
       options: ['آم', 'ڈھول', 'درخت'],
       correctAnswerIndex: 2,
+      grade: 'pg',
     ),
     QuizQuestion(
+      id: 'pg-q-2',
       emoji: '🍇',
       questionTitle: 'درست الفاظ کی نشاندہی کریں:',
       options: ['انگور', 'بلی', 'سیب'],
       correctAnswerIndex: 0,
+      grade: 'pg',
     ),
     QuizQuestion(
+      id: 'pg-q-3',
       emoji: '🐱',
       questionTitle: 'درست الفاظ کی نشاندہی کریں:',
       options: ['پنکھا', 'بلی', 'تتلی'],
       correctAnswerIndex: 1,
+      grade: 'pg',
     ),
     QuizQuestion(
+      id: 'pg-q-4',
       emoji: '🥭',
       questionTitle: 'درست الفاظ کی نشاندہی کریں:',
       options: ['آم', 'ٹماٹر', 'شیر'],
       correctAnswerIndex: 0,
+      grade: 'pg',
     ),
     QuizQuestion(
+      id: 'pg-q-5',
       emoji: '🍏',
       questionTitle: 'درست الفاظ کی نشاندہی کریں:',
       options: ['خربوزہ', 'سیب', 'ریل گاڑی'],
       correctAnswerIndex: 1,
+      grade: 'pg',
     ),
   ];
 
-  // Kindergarten Quiz Questions (Phonics Breakup)
+  // Kindergarten Quiz Questions (4-5 Years - Phonics Breakup / Jor-Tor)
   final List<QuizQuestion> kgQuizQuestions = const [
     QuizQuestion(
+      id: 'kg-q-1',
       emoji: '🥭',
       questionTitle: 'لفظ "آم" کے صحیح جوڑ توڑ منتخب کریں:',
       options: ['آ - م', 'ا - ن - گ - و - ر', 'د - ر - خ - ت'],
       correctAnswerIndex: 0,
+      grade: 'kg',
     ),
     QuizQuestion(
+      id: 'kg-q-2',
       emoji: '🌳',
       questionTitle: 'لفظ "درخت" کے صحیح جوڑ توڑ منتخب کریں:',
       options: ['ب - ل - ی', 'د - ر - خ - ت', 'پ - ن - ک - ھ - ا'],
       correctAnswerIndex: 1,
+      grade: 'kg',
     ),
     QuizQuestion(
+      id: 'kg-q-3',
       emoji: '🐱',
       questionTitle: 'لفظ "بلی" کے صحیح جوڑ توڑ منتخب کریں:',
       options: ['ت - ت - ل - ی', 'ب - ل - ی', 'ش - ی - ر'],
       correctAnswerIndex: 1,
+      grade: 'kg',
     ),
     QuizQuestion(
+      id: 'kg-q-4',
       emoji: '🍇',
       questionTitle: 'لفظ "انگور" کے صحیح جوڑ توڑ منتخب کریں:',
       options: ['ا - ن - گ - و - ر', 'س - ی - ب', 'آ - م'],
       correctAnswerIndex: 0,
+      grade: 'kg',
     ),
     QuizQuestion(
+      id: 'kg-q-5',
       emoji: '🦁',
       questionTitle: 'لفظ "شیر" کے صحیح جوڑ توڑ منتخب کریں:',
       options: ['ح - ل - و - ہ', 'خ - ر - ب - و - ز - ہ', 'ش - ی - ر'],
       correctAnswerIndex: 2,
+      grade: 'kg',
     ),
   ];
 
-  bool get _canEarnStarsInCurrentGrade => currentGrade == childAllowedGrade;
+  bool _canEarnStarsForGrade(String grade) => grade == childAllowedGrade;
+
+  bool get _canEarnStarsInCurrentGrade => _canEarnStarsForGrade(currentGrade);
+
+  String _normalizeUrduCompare(String input) {
+    return input
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll(RegExp(r'[\-\s–—]+'), '')
+        .trim()
+        .toLowerCase();
+  }
+
+  String _inferEmojiFromText(String rawText, {String fallback = '📄'}) {
+    final lower = rawText.toLowerCase();
+    final norm = _normalizeUrduCompare(rawText);
+
+    final List<MapEntry<List<String>, String>> rules = [
+      MapEntry(['ورق', 'صفحہ', 'page', 'paper', 'waraq'], '📄'),
+      MapEntry(['جگ', 'jug', 'صراحی'], '🫗'),
+      MapEntry(['درخت', 'tree', 'darakht'], '🌳'),
+      MapEntry(['جھاڑو', 'broom', 'jharoo'], '🧹'),
+      MapEntry(['بلا', 'bat', 'balla'], '🏏'),
+      MapEntry(['دروازہ', 'door', 'darwaza'], '🚪'),
+      MapEntry(['یکہ', 'yakka', 'horse', 'گھوڑا'], '🐴'),
+      MapEntry(['انگور', 'grapes', 'angoor'], '🍇'),
+      MapEntry(['آم', 'aam', 'mango'], '🥭'),
+      MapEntry(['بلی', 'billi', 'cat'], '🐱'),
+      MapEntry(['بستہ', 'basta', 'bag'], '🎒'),
+      MapEntry(['پنکھا', 'pankha', 'fan'], '🪭'),
+      MapEntry(['پتنگ', 'patang', 'kite'], '🪁'),
+      MapEntry(['تتلی', 'titli', 'butterfly'], '🦋'),
+      MapEntry(['تالا', 'taala', 'lock'], '🔒'),
+      MapEntry(['ٹماٹر', 'tamatar', 'tomato'], '🍅'),
+      MapEntry(['ٹوپی', 'topi', 'cap'], '🧢'),
+      MapEntry(['ثمر', 'samar', 'fruit'], '🍓'),
+      MapEntry(['جہاز', 'jahaaz', 'plane'], '✈️'),
+      MapEntry(['چڑیا', 'chiriya', 'bird'], '🐦'),
+      MapEntry(['چاند', 'chaand', 'moon'], '🌙'),
+      MapEntry(['حلوہ', 'halwa'], '🍯'),
+      MapEntry(['خربوزہ', 'kharbooza', 'melon'], '🍈'),
+      MapEntry(['خرگوش', 'khargosh', 'rabbit'], '🐰'),
+      MapEntry(['ڈھول', 'dhol', 'drum'], '🥁'),
+      MapEntry(['ریل', 'rail', 'train'], '🚂'),
+      MapEntry(['پہاڑ', 'pahar', 'mountain'], '🏔️'),
+      MapEntry(['زیبرا', 'zebra'], '🦓'),
+      MapEntry(['زرافہ', 'zarrafa', 'giraffe'], '🦒'),
+      MapEntry(['سیب', 'saib', 'apple'], '🍏'),
+      MapEntry(['سورج', 'suraj', 'sun'], '☀️'),
+      MapEntry(['شیر', 'sher', 'lion'], '🦁'),
+      MapEntry(['شہد', 'shehad', 'honey'], '🍯'),
+      MapEntry(['طوطا', 'طوطے', 'tota', 'parrot'], '🦜'),
+      MapEntry(['عینک', 'ainak', 'glasses'], '👓'),
+      MapEntry(['غبارہ', 'ghubara', 'balloon'], '🎈'),
+      MapEntry(['قلم', 'qalam', 'pen'], '🖊️'),
+      MapEntry(['کتاب', 'kitaab', 'book'], '📖'),
+      MapEntry(['گڑیا', 'guriya', 'doll'], '🪆'),
+      MapEntry(['لیمو', 'leemu', 'lemon'], '🍋'),
+      MapEntry(['مور', 'more', 'peacock'], '🦚'),
+      MapEntry(['ہاتھی', 'haathi', 'elephant'], '🐘'),
+      MapEntry(['چائے', 'chaye', 'tea'], '☕'),
+      MapEntry(['چابی', 'key', 'chabi'], '🔑'),
+      MapEntry(['گھر', 'home', 'house', 'ghar'], '🏠'),
+      MapEntry(['مچھلی', 'fish', 'machli'], '🐟'),
+      MapEntry(['ستارہ', 'star', 'sitara'], '⭐'),
+      MapEntry(['پھول', 'flower', 'phool'], '🌸'),
+      MapEntry(['پانی', 'water', 'paani'], '💧'),
+      MapEntry(['گیند', 'ball', 'gaind'], '⚽'),
+      MapEntry(['کار', 'car', 'gaari'], '🚗'),
+      MapEntry(['بس', 'bus'], '🚌'),
+      MapEntry(['جگنو', 'jugnoo'], '✨'),
+    ];
+
+    for (final rule in rules) {
+      for (final key in rule.key) {
+        final kLower = key.toLowerCase();
+        final kNorm = _normalizeUrduCompare(key);
+        if (lower.contains(kLower) ||
+            (kNorm.isNotEmpty && norm.contains(kNorm))) {
+          return rule.value;
+        }
+      }
+    }
+    return fallback;
+  }
+
+  int _resolveCorrectAnswerIndex(List<String> options, String rawCorrect) {
+    final target = rawCorrect.trim();
+    if (target.isEmpty) return -1;
+
+    final exactIdx = options.indexWhere(
+      (opt) => opt.trim().toLowerCase() == target.toLowerCase(),
+    );
+    if (exactIdx >= 0) return exactIdx;
+
+    final targetNorm = _normalizeUrduCompare(target);
+    if (targetNorm.isEmpty) return -1;
+
+    final normIdx = options.indexWhere(
+      (opt) => _normalizeUrduCompare(opt) == targetNorm,
+    );
+    if (normIdx >= 0) return normIdx;
+
+    final containsIdx = options.indexWhere((opt) {
+      final oNorm = _normalizeUrduCompare(opt);
+      return oNorm.isNotEmpty &&
+          (oNorm.contains(targetNorm) || targetNorm.contains(oNorm));
+    });
+    return containsIdx;
+  }
+
+  List<HaroofModel> _mergeHaroofWithoutDuplicates(
+    List<HaroofModel> baseItems,
+    List<HaroofModel> adminItems,
+  ) {
+    final result = List<HaroofModel>.from(baseItems);
+    final indexByKey = <String, int>{};
+
+    for (int i = 0; i < result.length; i++) {
+      indexByKey[_haroofDedupKey(result[i])] = i;
+    }
+
+    for (final item in adminItems) {
+      final key = _haroofDedupKey(item);
+      final existingIdx = indexByKey[key];
+      if (existingIdx != null && existingIdx >= 0) {
+        final prev = result[existingIdx];
+        result[existingIdx] = HaroofModel(
+          id: prev.id,
+          char: item.char.isNotEmpty ? item.char : prev.char,
+          name: item.name.isNotEmpty ? item.name : prev.name,
+          urduWord: item.urduWord.isNotEmpty ? item.urduWord : prev.urduWord,
+          engWord: item.engWord.isNotEmpty ? item.engWord : prev.engWord,
+          emoji: item.emoji.isNotEmpty ? item.emoji : prev.emoji,
+          pastelBg: prev.pastelBg,
+          pastelFg: prev.pastelFg,
+        );
+      } else {
+        indexByKey[key] = result.length;
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  String _haroofDedupKey(HaroofModel item) {
+    final c = item.char.trim();
+    final w = item.urduWord.trim();
+    if (c.isNotEmpty && w.isNotEmpty) return '$c|$w';
+    if (c.isNotEmpty) return c;
+    return item.id.trim();
+  }
+
+  List<QuizQuestion> _mergeQuizzesWithoutDuplicates(
+    List<QuizQuestion> baseItems,
+    List<QuizQuestion> adminItems,
+  ) {
+    final result = List<QuizQuestion>.from(baseItems);
+    final indexByKey = <String, int>{};
+
+    for (int i = 0; i < result.length; i++) {
+      final q = result[i];
+      indexByKey['${q.questionTitle.trim()}|${q.options.join(',')}'] = i;
+    }
+
+    for (final item in adminItems) {
+      final key = '${item.questionTitle.trim()}|${item.options.join(',')}';
+      final existingIdx = indexByKey[key];
+      if (existingIdx != null && existingIdx >= 0) {
+        result[existingIdx] = item;
+      } else {
+        indexByKey[key] = result.length;
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  List<HaroofModel> get _activePgLetters =>
+      _mergeHaroofWithoutDuplicates(pgLetters, _adminPgLetters);
+  List<HaroofModel> get _activeKgLetters =>
+      _mergeHaroofWithoutDuplicates(kgLetters, _adminKgLetters);
+  List<QuizQuestion> get _activePgQuizzes =>
+      _mergeQuizzesWithoutDuplicates(pgQuizQuestions, _adminPgQuizzes);
+  List<QuizQuestion> get _activeKgQuizzes =>
+      _mergeQuizzesWithoutDuplicates(kgQuizQuestions, _adminKgQuizzes);
 
   @override
   void initState() {
@@ -189,6 +412,157 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
     currentGrade = childAllowedGrade;
     _initTts();
     _loadUserProgressFromDatabase();
+    _syncAdminContentAndQuizzes();
+  }
+
+  Future<void> _syncAdminContentAndQuizzes() async {
+    try {
+      final syncService = AdminContentScan.instance;
+
+      final pgItems = await syncService.fetchFilteredQuizItems(
+        moduleId: 'urdu_haroof',
+        ageGroup: '3-4',
+        strictSubModule: false,
+        strictItemType: false,
+      );
+      final kgItems = await syncService.fetchFilteredQuizItems(
+        moduleId: 'urdu_haroof',
+        ageGroup: '4-5',
+        strictSubModule: false,
+        strictItemType: false,
+      );
+
+      final pgLessons = pgItems.where((e) => e.itemType == 'lesson').toList();
+      final kgLessons = kgItems.where((e) => e.itemType == 'lesson').toList();
+      final pgQuizzes = pgItems.where((e) => e.itemType == 'quiz').toList();
+      final kgQuizzes = kgItems.where((e) => e.itemType == 'quiz').toList();
+
+      if (!mounted) return;
+      setState(() {
+        _adminPgLetters = _parseAdminLetters(
+          pgLessons,
+          prefix: 'adm-pg',
+          paletteOffset: 0,
+        );
+        _adminKgLetters = _parseAdminLetters(
+          kgLessons,
+          prefix: 'adm-kg',
+          paletteOffset: 2,
+        );
+        _adminPgQuizzes = _parseAdminQuizzes(pgQuizzes, grade: 'pg');
+        _adminKgQuizzes = _parseAdminQuizzes(kgQuizzes, grade: 'kg');
+
+        if (pgQuizIndex >= _activePgQuizzes.length) pgQuizIndex = 0;
+        if (kgQuizIndex >= _activeKgQuizzes.length) kgQuizIndex = 0;
+      });
+    } catch (e) {
+      debugPrint('UrduHaroof admin sync error: $e');
+    }
+  }
+
+  List<HaroofModel> _parseAdminLetters(
+    List<AdminSyncedItem> rawItems, {
+    required String prefix,
+    required int paletteOffset,
+  }) {
+    final result = <HaroofModel>[];
+    for (int i = 0; i < rawItems.length; i++) {
+      final item = rawItems[i];
+      String char = item.arabic.trim();
+      String word = item.titleUr.trim();
+
+      final combinedSource =
+          item.questionUr.isNotEmpty ? item.questionUr : item.questionEn;
+      if (char.isEmpty && combinedSource.contains('سے')) {
+        final parts = combinedSource.split('سے');
+        char = parts.first.trim();
+        if (word.isEmpty && parts.length > 1) {
+          word = parts.sublist(1).join('سے').trim();
+        }
+      }
+      if (char.isEmpty && item.correctAnswer.isNotEmpty) {
+        char = item.correctAnswer.trim();
+      }
+      if (word.isEmpty && item.questionUr.isNotEmpty) {
+        word = item.questionUr.trim();
+      }
+
+      if (char.isEmpty && word.isEmpty) continue;
+
+      final palette =
+          _pastelPalette[(i + paletteOffset) % _pastelPalette.length];
+
+      // Correct Answer ko sab se pehle priority do taake naye words ka emoji sahi aaye
+      final emojiSource = [
+        item.correctAnswer,
+        word,
+        item.titleUr,
+        item.titleEn,
+        item.questionUr,
+        item.questionEn,
+      ].where((s) => s.trim().isNotEmpty).join(' ');
+
+      final inferredEmoji = _inferEmojiFromText(
+        emojiSource,
+        fallback: '✨',
+      );
+
+      result.add(
+        HaroofModel(
+          id: item.id.isNotEmpty ? item.id : '$prefix-$i',
+          char: char.isEmpty ? 'ا' : char,
+          name: item.titleEn.isNotEmpty ? item.titleEn : 'Admin Haroof',
+          urduWord: word.isEmpty ? 'لفظ' : word,
+          engWord: item.titleEn.isNotEmpty ? item.titleEn : 'Word',
+          emoji: inferredEmoji,
+          pastelBg: palette[0],
+          pastelFg: palette[1],
+        ),
+      );
+    }
+    return result;
+  }
+
+  List<QuizQuestion> _parseAdminQuizzes(
+    List<AdminSyncedItem> rawItems, {
+    required String grade,
+  }) {
+    final result = <QuizQuestion>[];
+    for (int i = 0; i < rawItems.length; i++) {
+      final item = rawItems[i];
+      final title = (item.questionUr.isNotEmpty
+              ? item.questionUr
+              : item.questionEn)
+          .trim();
+      final options = item.options
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (title.isEmpty || options.length < 2) continue;
+
+      final resolvedIdx =
+          _resolveCorrectAnswerIndex(options, item.correctAnswer);
+      final String answerForEmoji = resolvedIdx >= 0
+          ? options[resolvedIdx]
+          : (item.correctAnswer.isNotEmpty ? item.correctAnswer : title);
+
+      final inferredEmoji = _inferEmojiFromText(
+        '$answerForEmoji $title',
+        fallback: '📝',
+      );
+
+      result.add(
+        QuizQuestion(
+          id: item.id.isNotEmpty ? item.id : 'adm-q-$grade-$i',
+          emoji: inferredEmoji,
+          questionTitle: title,
+          options: options,
+          correctAnswerIndex: resolvedIdx,
+          grade: grade,
+        ),
+      );
+    }
+    return result;
   }
 
   Future<void> _initTts() async {
@@ -220,6 +594,8 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
 
   Future<void> _updateDatabaseStars(
     int addedStars, {
+    required String quizGrade,
+    required String itemId,
     bool isCompleted = false,
   }) async {
     try {
@@ -228,8 +604,8 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
       final report =
           await db_helper.DatabaseHelper.instance.getReportForChild(childId);
 
-      // Agar current section child ki age/class ke mutabiq nahi hai to stars/progress save nahi hogi
-      if (!_canEarnStarsInCurrentGrade) {
+      // Strict age-group criteria: 3-4 sirf PG se, 4-5 sirf KG se earn kare
+      if (!_canEarnStarsForGrade(quizGrade)) {
         if (!mounted) return;
         setState(() {
           totalStars = report.totalStars;
@@ -237,7 +613,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
         return;
       }
 
-      final bool isPg = currentGrade == 'pg';
+      final bool isPg = quizGrade == 'pg';
       final String moduleKey = isPg ? 'urdu_haroof_pg' : 'urdu_haroof_kg';
 
       if (isPg) {
@@ -256,6 +632,23 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
           totalLessons: 1,
           minutesSpent: isCompleted ? 1 : 0,
         );
+
+        if (addedStars > 0) {
+          unawaited(
+            AdminContentScan.instance.recordProgressAndSync(
+              childId: childId,
+              childName: 'Child #$childId',
+              ageGroup: isPg ? '3-4' : '4-5',
+              moduleId: 'urdu_haroof',
+              itemId: itemId,
+              stars: addedStars,
+              subjectKey: 'urdu_haroof',
+              subModule: moduleKey,
+              itemType: 'quiz',
+              completedLessonsDelta: isCompleted ? 1 : 0,
+            ),
+          );
+        }
       }
 
       final updatedReport =
@@ -277,7 +670,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
 
   Future<void> _speakUrduText(String haroof, String word) async {
     await flutterTts.stop();
-    String textToSpeak = "حرف $haroof، اور $word";
+    final String textToSpeak = "حرف $haroof سے $word";
     try {
       await flutterTts.setLanguage("ur-PK");
       await flutterTts.speak(textToSpeak);
@@ -354,9 +747,11 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
   ];
 
   List<HaroofModel> get currentDataset =>
-      currentGrade == 'pg' ? pgLetters : kgLetters;
+      currentGrade == 'pg' ? _activePgLetters : _activeKgLetters;
 
   void _openQuizDialog() {
+    unawaited(_syncAdminContentAndQuizzes());
+
     setState(() {
       pgSelectedOption = null;
       pgIsCorrect = false;
@@ -377,15 +772,16 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setModalState) {
             final bool isPg = currentGrade == 'pg';
-            final questions = isPg ? pgQuizQuestions : kgQuizQuestions;
-            final currentIndex = isPg ? pgQuizIndex : kgQuizIndex;
+            final questions = isPg ? _activePgQuizzes : _activeKgQuizzes;
+            final currentIndex =
+                (isPg ? pgQuizIndex : kgQuizIndex).clamp(0, questions.length - 1);
             final selectedOption = isPg ? pgSelectedOption : kgSelectedOption;
             final isCorrect = isPg ? pgIsCorrect : kgIsCorrect;
             final feedbackMessage =
                 isPg ? pgFeedbackMessage : kgFeedbackMessage;
             final isErrorFeedback =
                 isPg ? pgIsErrorFeedback : kgIsErrorFeedback;
-            final bool canEarnStars = _canEarnStarsInCurrentGrade;
+            final bool canEarnStars = _canEarnStarsForGrade(currentGrade);
 
             final question = questions[currentIndex];
             final double progressPercent =
@@ -450,7 +846,7 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                     ),
                     const SizedBox(height: 20),
 
-                    // Quiz Emoji Box
+                    // Quiz Auto Emoji Box
                     Container(
                       width: 110,
                       height: 110,
@@ -511,13 +907,23 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                           child: InkWell(
                             onTap: () async {
                               if (isCorrect) return;
-                              final bool matched =
+                              final bool hasValidAnswer =
+                                  question.correctAnswerIndex >= 0 &&
+                                      question.correctAnswerIndex <
+                                          question.options.length;
+                              final bool matched = hasValidAnswer &&
                                   idx == question.correctAnswerIndex;
+                              final String correctOptionText = hasValidAnswer
+                                  ? question.options[question.correctAnswerIndex]
+                                  : 'ایڈمن پینل میں درست جواب چیک کریں';
                               final bool isLastQuestion =
                                   currentIndex == questions.length - 1;
+
                               if (matched && canEarnStars) {
                                 await _updateDatabaseStars(
                                   2,
+                                  quizGrade: currentGrade,
+                                  itemId: question.id,
                                   isCompleted: isLastQuestion,
                                 );
                               }
@@ -531,12 +937,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                       pgIsErrorFeedback = false;
                                       pgFeedbackMessage = canEarnStars
                                           ? 'شاباش! بہت خوب 🎉 (+2 Stars)'
-                                          : 'شاباش! بہت خوب 🎉';
+                                          : 'شاباش! بہت خوب 🎉 (Sirf 3-4 saal ke section se stars milenge)';
                                     } else {
                                       pgIsCorrect = false;
                                       pgIsErrorFeedback = true;
                                       pgFeedbackMessage =
-                                          'غلط جواب! دوبارہ کوشش کریں ❌';
+                                          'غلط جواب! صحیح جواب: $correctOptionText ❌';
                                     }
                                   } else {
                                     kgSelectedOption = idx;
@@ -545,12 +951,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                       kgIsErrorFeedback = false;
                                       kgFeedbackMessage = canEarnStars
                                           ? 'شاباش! بہت خوب 🎉 (+2 Stars)'
-                                          : 'شاباش! بہت خوب 🎉';
+                                          : 'شاباش! بہت خوب 🎉 (Sirf 4-5 saal ke section se stars milenge)';
                                     } else {
                                       kgIsCorrect = false;
                                       kgIsErrorFeedback = true;
                                       kgFeedbackMessage =
-                                          'غلط جواب! دوبارہ کوشش کریں ❌';
+                                          'غلط جواب! صحیح جواب: $correctOptionText ❌';
                                     }
                                   }
                                 });
@@ -668,7 +1074,12 @@ class _UrduHaroofScreenState extends State<UrduHaroofScreen> {
                                 currentIndex >= questions.length - 1;
                             if (atLastQuestion) {
                               if (canEarnStars) {
-                                await _updateDatabaseStars(0, isCompleted: true);
+                                await _updateDatabaseStars(
+                                  0,
+                                  quizGrade: currentGrade,
+                                  itemId: question.id,
+                                  isCompleted: true,
+                                );
                               }
                               if (!mounted) return;
                               Navigator.pop(context);

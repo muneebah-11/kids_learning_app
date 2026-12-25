@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart' as app_db;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import '../../../../services/admin_content_sync.dart';
 
 void main() {
   runApp(const DragDropCountingApp());
@@ -95,6 +97,17 @@ String _resolveDragDropModeFromAge(dynamic childAge, dynamic childClass) {
   return 'PG';
 }
 
+String _normalizeDragDropAgeGroup(dynamic rawAgeGroup, {required String fallbackMode}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackMode == 'KG' ? '4-5' : '3-4';
+}
+
 class ChallengeData {
   final int target;
   final int poolSize;
@@ -139,7 +152,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
 
   bool get _canEarnStarsInCurrentMode => currentMode == childAllowedMode;
 
-  final Map<String, List<ChallengeData>> challenges = {
+  final Map<String, List<ChallengeData>> _baseChallenges = {
     'PG': [
       const ChallengeData(target: 4, poolSize: 8, emoji: '🍎', key: 'apple'),
       const ChallengeData(target: 3, poolSize: 7, emoji: '🎈', key: 'balloon'),
@@ -153,6 +166,8 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
       const ChallengeData(target: 11, poolSize: 15, emoji: '🍎', key: 'apple'),
     ],
   };
+
+  late Map<String, List<ChallengeData>> challenges;
 
   final Map<String, Map<String, String>> itemNames = {
     'en': {
@@ -176,12 +191,98 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
   @override
   void initState() {
     super.initState();
+    challenges = {
+      'PG': List<ChallengeData>.from(_baseChallenges['PG']!),
+      'KG': List<ChallengeData>.from(_baseChallenges['KG']!),
+    };
     childAllowedMode =
         _resolveDragDropModeFromAge(widget.childAge, widget.childClass);
     currentMode = childAllowedMode;
     _initTts();
     _loadInitialStars();
     _loadChallenge();
+    _syncAdminChallenges();
+  }
+
+  Future<void> _syncAdminChallenges() async {
+    final modeSnapshot = currentMode;
+    final expectedAgeGroup = modeSnapshot == 'PG' ? '3-4' : '4-5';
+    final baseList = _baseChallenges[modeSnapshot]!;
+
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'math_numbers',
+        ageGroup: expectedAgeGroup,
+        subModule: 'drag_drop_counting',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        try {
+          final itemAge = _normalizeDragDropAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackMode: modeSnapshot,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      if (filteredItems.isEmpty) {
+        setState(() {
+          challenges[modeSnapshot] = List<ChallengeData>.from(baseList);
+          _loadChallenge();
+        });
+        return;
+      }
+
+      final extraChallenges = filteredItems.map((adminItem) {
+        final parsedTarget = int.tryParse(adminItem.correctAnswer.trim()) ?? 5;
+        final safeTarget = parsedTarget.clamp(1, 20);
+        final key = adminItem.id.trim().toLowerCase();
+        String emoji = '🍎';
+        String resolvedKey = 'apple';
+        if (key.contains('star')) {
+          emoji = '⭐';
+          resolvedKey = 'star';
+        } else if (key.contains('balloon')) {
+          emoji = '🎈';
+          resolvedKey = 'balloon';
+        } else if (key.contains('flower')) {
+          emoji = '🌸';
+          resolvedKey = 'flower';
+        } else if (key.contains('berry') || key.contains('straw')) {
+          emoji = '🍓';
+          resolvedKey = 'strawberry';
+        } else if (key.contains('gem')) {
+          emoji = '💎';
+          resolvedKey = 'gem';
+        }
+
+        if (adminItem.questionEn.isNotEmpty) {
+          itemNames['en']![resolvedKey] = adminItem.questionEn;
+        }
+        if (adminItem.questionUr.isNotEmpty) {
+          itemNames['ur']![resolvedKey] = adminItem.questionUr;
+        }
+
+        return ChallengeData(
+          target: safeTarget,
+          poolSize: (safeTarget + 4).clamp(safeTarget + 1, 22),
+          emoji: emoji,
+          key: resolvedKey,
+        );
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        challenges[modeSnapshot] = [...extraChallenges, ...baseList];
+        _loadChallenge();
+      });
+    } catch (e) {
+      debugPrint('DragDrop admin sync error: $e');
+    }
   }
 
   Future<void> _initTts() async {
@@ -274,6 +375,22 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
             1,
             activeChallenge.target,
           );
+          unawaited(
+            AdminContentScan.instance
+                .recordProgressAndSync(
+              childId: childId,
+              childName: 'Child',
+              ageGroup: currentMode == 'PG' ? '3-4' : '4-5',
+              moduleId: 'math_numbers',
+              itemId: 'drag_drop_${currentMode.toLowerCase()}_${activeChallenge.key}',
+              stars: 1,
+              subjectKey: 'math',
+              subModule: 'drag_drop_counting',
+              itemType: 'puzzle',
+              completedLessonsDelta: 1,
+            )
+                .catchError((_) {}),
+          );
           final updatedReport =
               await app_db.DatabaseHelper.instance.getReportForChild(childId);
           if (mounted) {
@@ -313,6 +430,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
       currentMode = mode;
       _loadChallenge();
     });
+    _syncAdminChallenges();
   }
 
   void _showCelebrationDialog({required bool earnedForOwnSection}) {

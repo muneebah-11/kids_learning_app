@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
+import '../../../../services/admin_content_sync.dart';
 
 class CountingDatabaseHelper {
   static final CountingDatabaseHelper instance =
@@ -86,8 +88,26 @@ class CountingDatabaseHelper {
   }
 }
 
+String _normalizeCountingAgeGroup(dynamic rawAgeGroup, {required String fallbackLevel}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackLevel == 'KG' ? '4-5' : '3-4';
+}
+
 class CountingObjectsScreen extends StatefulWidget {
-  const CountingObjectsScreen({Key? key}) : super(key: key);
+  final int childId;
+  final String childName;
+
+  const CountingObjectsScreen({
+    Key? key,
+    this.childId = 1,
+    this.childName = 'Child',
+  }) : super(key: key);
 
   @override
   State<CountingObjectsScreen> createState() => _CountingObjectsScreenState();
@@ -176,7 +196,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
     "بیس"
   ];
 
-  final Map<String, Map<String, String>> themeData = {
+  final Map<String, Map<String, String>> _baseThemeData = {
     'apples': {
       'emoji': '🍎',
       'en': 'Apple',
@@ -207,6 +227,8 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
     },
   };
 
+  late Map<String, Map<String, String>> themeData;
+
   int get maxNumber => currentLevel == 'PG' ? 10 : 20;
 
   String _getNumberWithItemText() {
@@ -225,7 +247,66 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
   @override
   void initState() {
     super.initState();
+    themeData = {
+      for (final e in _baseThemeData.entries) e.key: Map<String, String>.from(e.value),
+    };
     _initTts();
+    _syncAdminCountingContent();
+  }
+
+  Future<void> _syncAdminCountingContent() async {
+    final levelSnapshot = currentLevel;
+    final expectedAgeGroup = levelSnapshot == 'PG' ? '3-4' : '4-5';
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'math_numbers',
+        ageGroup: expectedAgeGroup,
+        subModule: 'counting_objects',
+        itemType: 'lesson',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        final itemType =
+            (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
+        if (itemType != 'lesson') return false;
+        try {
+          final itemAge = _normalizeCountingAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackLevel: levelSnapshot,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      final nextThemes = {
+        for (final e in _baseThemeData.entries)
+          e.key: Map<String, String>.from(e.value),
+      };
+
+      for (final adminItem in filteredItems) {
+        final key = adminItem.id.trim().toLowerCase();
+        if (nextThemes.containsKey(key)) {
+          if (adminItem.questionEn.isNotEmpty) {
+            nextThemes[key]!['en'] = adminItem.questionEn;
+            nextThemes[key]!['enPlural'] = adminItem.questionEn;
+          }
+          if (adminItem.questionUr.isNotEmpty) {
+            nextThemes[key]!['ur'] = adminItem.questionUr;
+            nextThemes[key]!['urPlural'] = adminItem.questionUr;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        themeData = nextThemes;
+      });
+    } catch (e) {
+      debugPrint('CountingObjects admin sync error: $e');
+    }
   }
 
   void _initTts() async {
@@ -238,6 +319,22 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
   Future<void> _saveProgressToDB(String activity, int stars) async {
     try {
       await CountingDatabaseHelper.instance.insertProgress(activity, stars);
+      unawaited(
+        AdminContentScan.instance
+            .recordProgressAndSync(
+          childId: widget.childId,
+          childName: widget.childName,
+          ageGroup: currentLevel == 'PG' ? '3-4' : '4-5',
+          moduleId: 'math_numbers',
+          itemId: 'counting_${currentLevel.toLowerCase()}_$currentNumber',
+          stars: stars,
+          subjectKey: 'math',
+          subModule: 'counting_objects',
+          itemType: 'lesson',
+          completedLessonsDelta: 1,
+        )
+            .catchError((_) {}),
+      );
     } catch (e) {}
   }
 
@@ -507,6 +604,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                           }
                                           tappedCount = 0;
                                         });
+                                        _syncAdminCountingContent();
                                       }
                                     },
                                     child: Container(
@@ -545,6 +643,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                           currentLevel = 'KG';
                                           tappedCount = 0;
                                         });
+                                        _syncAdminCountingContent();
                                       }
                                     },
                                     child: Container(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 void main() {
   runApp(const WonderKidsShapesColorsApp());
@@ -105,6 +106,10 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
   bool isKindergartenMode = false; // false = Play Group (3-4), true = Kindergarten (4-5)
   int totalStars = 0;
   final Set<String> _exploredItemKeys = <String>{};
+
+  List<PaletteItem> _adminPgColors = [];
+  List<PaletteItem> _adminPgShapes = [];
+  List<ChallengeQuestion> _adminPgQuizRounds = [];
 
   bool get _canEarnInCurrentSection =>
       (isKindergartenMode ? 'kg' : 'pg') == childAllowedGroup;
@@ -385,6 +390,15 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
     ),
   ];
 
+  // Strict 3-4 (PG) section merge; KG stays in its separate file
+  List<PaletteItem> get _activeColors => isKindergartenMode
+      ? kgColors
+      : [...pgColors, ..._adminPgColors];
+
+  List<PaletteItem> get _activeShapes => isKindergartenMode
+      ? kgShapes
+      : [...pgShapes, ..._adminPgShapes];
+
   @override
   void initState() {
     super.initState();
@@ -396,6 +410,119 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
     isKindergartenMode = childAllowedGroup == 'kg';
     _initTts();
     _loadInitialStars();
+    _syncAdminPgContent();
+  }
+
+  Future<void> _syncAdminPgContent() async {
+    try {
+      final dynamic syncService = AdminContentScan.instance;
+      final colorRaw = await _safeFetch(syncService, '3-4', 'colors');
+      final shapeRaw = await _safeFetch(syncService, '3-4', 'shapes');
+      final quizRaw = await _safeFetch(syncService, '3-4', 'quiz');
+
+      if (!mounted) return;
+      setState(() {
+        _adminPgColors = _parsePalette(colorRaw, isShape: false);
+        _adminPgShapes = _parsePalette(shapeRaw, isShape: true);
+        _adminPgQuizRounds = _parseQuizRounds(quizRaw);
+      });
+    } catch (e) {
+      debugPrint('Shapes/Colors PG admin sync error: $e');
+    }
+  }
+
+  Future<List<dynamic>> _safeFetch(
+    dynamic syncService,
+    String ageGroup,
+    String subModule,
+  ) async {
+    try {
+      final res = await syncService.fetchFilteredQuizItems(
+        moduleId: 'shapes_and_colors',
+        ageGroup: ageGroup,
+        subModule: subModule,
+      );
+      if (res is List) return res;
+    } catch (_) {}
+    return const [];
+  }
+
+  List<PaletteItem> _parsePalette(
+    List<dynamic> rawItems, {
+    required bool isShape,
+  }) {
+    final items = <PaletteItem>[];
+    for (final raw in rawItems) {
+      if (raw is Map<String, dynamic>) {
+        final nameEn = (raw['nameEn'] ?? raw['title'] ?? '').toString().trim();
+        final nameUr =
+            (raw['nameUr'] ?? raw['questionUr'] ?? nameEn).toString().trim();
+        if (nameEn.isEmpty && nameUr.isEmpty) continue;
+        items.add(
+          PaletteItem(
+            nameEn: nameEn.isEmpty ? nameUr : nameEn,
+            nameUr: nameUr.isEmpty ? nameEn : nameUr,
+            hintEn: (raw['hintEn'] ?? 'Admin PG item').toString(),
+            hintUr: (raw['hintUr'] ?? 'نیا آئٹم').toString(),
+            iconEmoji: (raw['emoji'] ?? (isShape ? '🔷' : '🎨')).toString(),
+            descriptionEn: (raw['descriptionEn'] ?? 'PG Content').toString(),
+            descriptionUr: (raw['descriptionUr'] ?? 'پلے گروپ مواد').toString(),
+            cardBgColor: const Color(0xFFFFF8E1),
+            cardBorderColor: const Color(0xFFFFE082),
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  List<ChallengeQuestion> _parseQuizRounds(List<dynamic> rawItems) {
+    final rounds = <ChallengeQuestion>[];
+    for (final raw in rawItems) {
+      if (raw is Map<String, dynamic>) {
+        final qEn = (raw['questionEn'] ?? raw['title'] ?? '').toString().trim();
+        final qUr =
+            (raw['questionUr'] ?? qEn).toString().trim();
+        final target = (raw['targetTitle'] ?? qEn).toString().trim();
+        if (qEn.isEmpty && target.isEmpty) continue;
+        rounds.add(
+          ChallengeQuestion(
+            questionEn: qEn.isEmpty ? 'Find $target' : qEn,
+            questionUr: qUr.isEmpty ? '$target تلاش کریں' : qUr,
+            phonics: (raw['phonics'] ?? 'PG Quiz').toString(),
+            targetTitle: target,
+            targetSub: (raw['targetSub'] ?? qUr).toString(),
+            targetIcon: Icons.star,
+            targetColor: const Color(0xFF006689),
+            correctOptionIndex: 0,
+            options: [
+              OptionCardData(
+                shapeLabel: 'MATCH',
+                nameEn: target,
+                nameUr: (raw['targetSub'] ?? qUr).toString(),
+                icon: Icons.star,
+                color: const Color(0xFF006689),
+              ),
+              const OptionCardData(
+                shapeLabel: 'OPTION',
+                nameEn: 'Blue Square',
+                nameUr: 'نیلا مربع',
+                icon: Icons.square,
+                color: Color(0xFF006689),
+              ),
+              const OptionCardData(
+                shapeLabel: 'OPTION',
+                nameEn: 'Red Circle',
+                nameUr: 'سرخ دائرہ',
+                icon: Icons.circle,
+                color: Color(0xFFBA1A1A),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+    return rounds;
   }
 
   void _initTts() async {
@@ -445,13 +572,14 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
       final int childId =
           await DatabaseHelper.instance.resolveTargetChildId(widget.childId);
       await DatabaseHelper.instance.setActiveChildId(childId);
+      final int totalLessons = _activeColors.length + _activeShapes.length;
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
         moduleName: 'shapes_colors_$itemKey',
         subjectKey: 'shapes_and_colors',
         starsEarned: 1,
-        completedLessons: 1,
-        totalLessons: pgColors.length + pgShapes.length,
+        completedLessons: _exploredItemKeys.length,
+        totalLessons: totalLessons > 0 ? totalLessons : 1,
         minutesSpent: 1,
       );
       await _loadInitialStars();
@@ -503,6 +631,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
             childAge: widget.childAge,
             childClass: widget.childClass,
             canEarnStars: _canEarnInCurrentSection,
+            extraRounds: _adminPgQuizRounds,
           ),
         ),
       );
@@ -612,8 +741,8 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeColors = isKindergartenMode ? kgColors : pgColors;
-    final activeShapes = isKindergartenMode ? kgShapes : pgShapes;
+    final activeColors = _activeColors;
+    final activeShapes = _activeShapes;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -779,7 +908,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                   _buildAgeSwitcherBar(),
                   const SizedBox(height: 16),
 
-                  // Colors Section Header
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -810,7 +938,9 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                         child: Text(
                           isKindergartenMode
                               ? (isUrduLanguage ? 'مرحلہ ۲' : 'Stage 2')
-                              : (isUrduLanguage ? '۶ رنگ' : '6 Colors'),
+                              : (isUrduLanguage
+                                  ? '${activeColors.length} رنگ'
+                                  : '${activeColors.length} Colors'),
                           style: const TextStyle(
                             fontFamily: 'Rubik',
                             fontSize: 11,
@@ -944,7 +1074,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Shapes Section Header
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -977,7 +1106,9 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                               ? (isUrduLanguage
                                   ? 'جیومیٹری پلے'
                                   : 'Geometry Play')
-                              : (isUrduLanguage ? '۶ اشکال' : '6 Shapes'),
+                              : (isUrduLanguage
+                                  ? '${activeShapes.length} اشکال'
+                                  : '${activeShapes.length} Shapes'),
                           style: const TextStyle(
                             fontFamily: 'Rubik',
                             fontSize: 11,
@@ -1111,7 +1242,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // Quiz Banner Card (Adapts to Play Group (3-4) or Kindergarten (4-5))
                   GestureDetector(
                     onTap: _openQuizScreen,
                     child: Container(
@@ -1147,7 +1277,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                 child: Text(
                                   isKindergartenMode
                                       ? 'Puzzle Builder • 6 Quests'
-                                      : 'Mini-Game • 5 Rounds',
+                                      : 'Mini-Game • ${5 + _adminPgQuizRounds.length} Rounds',
                                   style: TextStyle(
                                     fontFamily: 'Rubik',
                                     fontSize: 10,
@@ -1356,6 +1486,7 @@ class MatchChallengeScreen extends StatefulWidget {
   final dynamic childAge;
   final String? childClass;
   final bool? canEarnStars;
+  final List<ChallengeQuestion>? extraRounds;
 
   const MatchChallengeScreen({
     Key? key,
@@ -1363,6 +1494,7 @@ class MatchChallengeScreen extends StatefulWidget {
     this.childAge,
     this.childClass,
     this.canEarnStars,
+    this.extraRounds,
   }) : super(key: key);
 
   @override
@@ -1379,7 +1511,7 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
   late bool _canEarnStars;
   final Set<int> _awardedRounds = <int>{};
 
-  final List<ChallengeQuestion> roundsData = [
+  final List<ChallengeQuestion> _baseRounds = [
     ChallengeQuestion(
       questionEn: "Where is the Red Circle? 🔴",
       questionUr: "سرخ دائرہ کہاں ہے؟ 🔴",
@@ -1547,6 +1679,11 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
     ),
   ];
 
+  List<ChallengeQuestion> get roundsData => [
+        ..._baseRounds,
+        if (widget.extraRounds != null) ...widget.extraRounds!,
+      ];
+
   @override
   void initState() {
     super.initState();
@@ -1604,7 +1741,7 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
         moduleName: 'shapes_match_pg_r$roundNumber',
         subjectKey: 'shapes_and_colors',
         starsEarned: 3,
-        completedLessons: 1,
+        completedLessons: _awardedRounds.length,
         totalLessons: roundsData.length,
         minutesSpent: 1,
       );
@@ -1911,8 +2048,8 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                                 const SizedBox(width: 8),
                                 Text(
                                   isUrduLanguage
-                                      ? 'راؤنڈ $currentRound از ۵'
-                                      : 'Round $currentRound of 5',
+                                      ? 'راؤنڈ $currentRound از ${roundsData.length}'
+                                      : 'Round $currentRound of ${roundsData.length}',
                                   style: const TextStyle(
                                     fontFamily: 'Rubik',
                                     fontSize: 17,
@@ -1943,7 +2080,7 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                           ),
                           child: FractionallySizedBox(
                             alignment: Alignment.centerLeft,
-                            widthFactor: currentRound / 5.0,
+                            widthFactor: currentRound / roundsData.length,
                             child: Container(
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
@@ -2356,7 +2493,7 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Text(
-                                    currentRound == 5
+                                    currentRound == roundsData.length
                                         ? (isUrduLanguage
                                             ? 'دوبارہ شروع کریں'
                                             : 'PLAY AGAIN 🔄')
@@ -2623,7 +2760,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
         moduleName: 'feed_monster_kg_$shapeId',
         subjectKey: 'shapes_and_colors',
         starsEarned: 5,
-        completedLessons: 1,
+        completedLessons: _awardedQuests.length,
         totalLessons: quests.length,
         minutesSpent: 1,
       );

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../../core/database/database_helper.dart';
 import '../../../../main.dart';
+import '../../../../services/admin_content_sync.dart';
 
 class AlphabetTraceItem {
   final String letter;
@@ -24,6 +26,17 @@ class TraceStroke {
 }
 
 enum TracingMode { playgroup, kindergarten }
+
+String _normalizeTracingAgeGroup(dynamic rawAgeGroup, {required TracingMode fallbackMode}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackMode == TracingMode.playgroup ? '3-4' : '4-5';
+}
 
 class WritingTracingScreen extends StatefulWidget {
   final String? parentEmail;
@@ -116,13 +129,16 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
   String? _feedbackMessage;
   bool _feedbackIsSuccess = false;
 
+  List<AlphabetTraceItem> _activeAlphabetData =
+      List<AlphabetTraceItem>.from(_alphabetData);
+
   final Map<TracingMode, Map<String, List<TraceStroke>>> _strokeHistory = {
     TracingMode.playgroup: {},
     TracingMode.kindergarten: {},
   };
 
   List<TraceStroke> get _currentStrokes {
-    final letter = _alphabetData[_currentIndex].letter;
+    final letter = _activeAlphabetData[_currentIndex].letter;
     return _strokeHistory[_currentMode]!.putIfAbsent(letter, () => []);
   }
 
@@ -131,6 +147,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
     super.initState();
     _initModeFromProfile();
     _loadSavedStarsAndSettings();
+    _syncAdminTracingContent();
   }
 
   void _initModeFromProfile() {
@@ -152,6 +169,72 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
     } else {
       _currentMode = TracingMode.playgroup;
       _allowedStarMode = TracingMode.playgroup;
+    }
+  }
+
+  Future<void> _syncAdminTracingContent() async {
+    final modeSnapshot = _currentMode;
+    final expectedAgeGroup =
+        modeSnapshot == TracingMode.playgroup ? '3-4' : '4-5';
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'english_abc',
+        ageGroup: expectedAgeGroup,
+        subModule: 'writing_tracing',
+        itemType: 'lesson',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        final itemType =
+            (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
+        if (itemType != 'lesson') return false;
+        try {
+          final itemAge = _normalizeTracingAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackMode: modeSnapshot,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      if (filteredItems.isEmpty) {
+        setState(() {
+          _activeAlphabetData = List<AlphabetTraceItem>.from(_alphabetData);
+          if (_currentIndex >= _activeAlphabetData.length) {
+            _currentIndex = 0;
+          }
+        });
+        return;
+      }
+
+      final merged =
+          AdminContentScan.instance.mergeWithBaseList<AlphabetTraceItem>(
+        baseItems: _alphabetData,
+        adminItems: filteredItems,
+        getId: (item) => item.letter.toUpperCase(),
+        convertItem: (adminItem, existing) {
+          final letter = adminItem.id.trim().isNotEmpty
+              ? adminItem.id.trim().substring(0, 1).toUpperCase()
+              : (existing?.letter ?? 'A');
+          final word = adminItem.questionEn.isNotEmpty
+              ? adminItem.questionEn
+              : (existing?.word ?? '⭐ $letter');
+          return AlphabetTraceItem(letter: letter, word: word);
+        },
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _activeAlphabetData = merged;
+        if (_currentIndex >= _activeAlphabetData.length) {
+          _currentIndex = 0;
+        }
+      });
+    } catch (e) {
+      debugPrint('WritingTracing admin sync error: $e');
     }
   }
 
@@ -203,7 +286,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
         subjectKey: 'english',
         starsEarned: starsAwarded,
         completedLessons: 1,
-        totalLessons: _alphabetData.length,
+        totalLessons: _activeAlphabetData.length,
         minutesSpent: 1,
         sectionGrade: sectionGrade,
       );
@@ -220,6 +303,23 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
       if (mounted) {
         setState(() => _totalStars = finalTotal);
       }
+
+      unawaited(
+        AdminContentScan.instance
+            .recordProgressAndSync(
+          childId: childId,
+          childName: widget.childName ?? 'Child',
+          ageGroup: modeName == 'kindergarten' ? '4-5' : '3-4',
+          moduleId: 'english_abc',
+          itemId: 'tracing_${letter.toLowerCase()}_$sectionGrade',
+          stars: starsAwarded,
+          subjectKey: 'english',
+          subModule: 'writing_tracing',
+          itemType: 'lesson',
+          completedLessonsDelta: 1,
+        )
+            .catchError((_) {}),
+      );
     } catch (_) {
       if (mounted) {
         setState(() => _totalStars = expectedTotalAfterAward);
@@ -236,12 +336,13 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
 
   void _prevLetter() {
     _selectLetter(
-      (_currentIndex - 1 + _alphabetData.length) % _alphabetData.length,
+      (_currentIndex - 1 + _activeAlphabetData.length) %
+          _activeAlphabetData.length,
     );
   }
 
   void _nextLetter() {
-    _selectLetter((_currentIndex + 1) % _alphabetData.length);
+    _selectLetter((_currentIndex + 1) % _activeAlphabetData.length);
   }
 
   void _setMode(TracingMode mode) {
@@ -249,6 +350,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
       _currentMode = mode;
       _feedbackMessage = null;
     });
+    _syncAdminTracingContent();
   }
 
   void _undoStroke() {
@@ -262,7 +364,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
   }
 
   void _clearCanvas() {
-    final letter = _alphabetData[_currentIndex].letter;
+    final letter = _activeAlphabetData[_currentIndex].letter;
     setState(() {
       _strokeHistory[_currentMode]![letter] = [];
       _feedbackMessage = null;
@@ -542,7 +644,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
   }
 
   Future<void> _validateAndSave() async {
-    final activeItem = _alphabetData[_currentIndex];
+    final activeItem = _activeAlphabetData[_currentIndex];
     final bool eligibleForStars =
         _allowedStarMode == null || _allowedStarMode == _currentMode;
 
@@ -645,7 +747,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeItem = _alphabetData[_currentIndex];
+    final activeItem = _activeAlphabetData[_currentIndex];
     final coverage = _computeLetterCoverageScore(_canvasSize);
 
     return Scaffold(
@@ -804,7 +906,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
                     height: 40,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      itemCount: _alphabetData.length,
+                      itemCount: _activeAlphabetData.length,
                       separatorBuilder: (_, __) => const SizedBox(width: 6),
                       itemBuilder: (context, idx) {
                         final isActive = idx == _currentIndex;
@@ -827,7 +929,7 @@ class _WritingTracingScreenState extends State<WritingTracingScreen> {
                             ),
                             alignment: Alignment.center,
                             child: Text(
-                              _alphabetData[idx].letter,
+                              _activeAlphabetData[idx].letter,
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,

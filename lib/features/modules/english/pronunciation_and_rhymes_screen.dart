@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
+import 'package:kids_learning_app/services/admin_content_sync.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,9 +101,43 @@ class PronunciationModel {
   });
 }
 
+String _normalizePronAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlayGroup}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackIsPlayGroup ? '3-4' : '4-5';
+}
+
+bool _resolvePronIsPlayGroup(dynamic childAge, dynamic childClass) {
+  final classStr = (childClass ?? '').toString().toLowerCase();
+  if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5')) {
+    return false;
+  }
+  if (classStr.contains('play') || classStr.contains('pg') || classStr.contains('3-4')) {
+    return true;
+  }
+  final parsedAge = int.tryParse((childAge ?? '').toString().trim());
+  if (parsedAge != null) {
+    return parsedAge < 4;
+  }
+  return true;
+}
+
 class PronunciationHomeScreen extends StatefulWidget {
   final int letterIndex;
-  const PronunciationHomeScreen({Key? key, this.letterIndex = 0}) : super(key: key);
+  final dynamic childAge;
+  final String? childClass;
+
+  const PronunciationHomeScreen({
+    Key? key,
+    this.letterIndex = 0,
+    this.childAge,
+    this.childClass,
+  }) : super(key: key);
 
   @override
   State<PronunciationHomeScreen> createState() => _PronunciationHomeScreenState();
@@ -110,7 +145,9 @@ class PronunciationHomeScreen extends StatefulWidget {
 
 class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
   late int currentIndex;
+  late bool isPlayGroup;
   int totalStars = 140;
+  List<AdminSyncedItem> _adminContent = const [];
 
   bool isPlaying = false;
   double playbackSpeed = 1.0;
@@ -324,8 +361,75 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
   void initState() {
     super.initState();
     currentIndex = widget.letterIndex;
+    isPlayGroup = _resolvePronIsPlayGroup(widget.childAge, widget.childClass);
     _loadStarsFromDB();
     _initTts();
+    _syncAdminContent();
+  }
+
+  Future<void> _syncAdminContent() async {
+    final expectedAgeGroup = isPlayGroup ? '3-4' : '4-5';
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'english_abc',
+        ageGroup: expectedAgeGroup,
+        subModule: 'pronunciation_rhymes',
+        itemType: 'lesson',
+      );
+      final strictlyFiltered = rawItems.where((item) {
+        final itemType = (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
+        if (itemType != 'lesson') return false;
+        try {
+          final itemAge = _normalizePronAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackIsPlayGroup: isPlayGroup,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        _adminContent = strictlyFiltered;
+        final listLen = _activePronunciationList().length;
+        if (currentIndex >= listLen && listLen > 0) {
+          currentIndex = listLen - 1;
+        }
+      });
+    } catch (e) {
+      debugPrint('Pronunciation admin sync error: $e');
+    }
+  }
+
+  List<PronunciationModel> _activePronunciationList() {
+    if (_adminContent.isEmpty) return pronunciationData;
+    return AdminContentScan.instance.mergeWithBaseList<PronunciationModel>(
+      baseItems: pronunciationData,
+      adminItems: _adminContent,
+      getId: (item) => item.letter.toLowerCase(),
+      convertItem: (adminItem, existing) {
+        final titleOrLine = adminItem.questionEn.isNotEmpty
+            ? adminItem.questionEn
+            : (existing?.karaokeLine ?? '');
+        final letter = existing?.letter ??
+            (adminItem.correctAnswer.isNotEmpty
+                ? adminItem.correctAnswer.substring(0, 1).toUpperCase()
+                : 'A');
+        return PronunciationModel(
+          letter: letter,
+          smallLetter: existing?.smallLetter ?? letter.toLowerCase(),
+          emoji: existing?.emoji ?? '🎵',
+          soundIPA: existing?.soundIPA ?? '/♪/',
+          songTitle: existing?.songTitle ?? 'The Phonics ABC Song (Letter $letter)',
+          songLevel: existing?.songLevel ?? 'Level 1 • Catchy Rhyme & Beat',
+          karaokeLine: titleOrLine.isNotEmpty ? titleOrLine : 'Sing along with $letter',
+          rhymePairs: existing?.rhymePairs ?? const [],
+          themeColor: existing?.themeColor ?? const Color(0xFFC2E8FF),
+        );
+      },
+    );
   }
 
   void _loadStarsFromDB() async {
@@ -339,12 +443,10 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
   void _initTts() async {
     try {
       await flutterTts.setLanguage("en-US");
-      // Set to a calm, kid-friendly slow speed
       await flutterTts.setSpeechRate(0.28);
       await flutterTts.setPitch(1.1);
       await flutterTts.setVolume(1.0);
 
-      // Handle speech completion to reset state smoothly
       flutterTts.setCompletionHandler(() {
         if (mounted) {
           setState(() {
@@ -362,7 +464,6 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
   void _speakText(String text) async {
     try {
       await flutterTts.stop();
-      // Adjust speech rate based on user preference multiplier
       await flutterTts.setSpeechRate(playbackSpeed == 1.5 ? 0.4 : 0.28);
       await flutterTts.setVolume(1.0);
       await flutterTts.speak(text);
@@ -376,7 +477,8 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       isPlaying = !isPlaying;
     });
 
-    final currentModel = pronunciationData[currentIndex];
+    final data = _activePronunciationList();
+    final currentModel = data[currentIndex % data.length];
     if (isPlaying) {
       setState(() {
         progressValue = 0.0;
@@ -384,9 +486,8 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
 
       _speakText(currentModel.karaokeLine);
 
-      // Calculate dynamic progress duration based on text length for smooth pacing
       int textLength = currentModel.karaokeLine.length;
-      int totalDurationMs = textLength * 200; // tuned for slow child-friendly rate
+      int totalDurationMs = textLength * 200;
       int steps = 60;
       int intervalMs = totalDurationMs ~/ steps;
       double increment = 1.0 / steps;
@@ -422,14 +523,14 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       SnackBar(
         content: Text(
           '⚡ Speed set to ${playbackSpeed}x',
-          style: TextStyle(
+          style: const TextStyle(
             fontFamily: 'Rubik',
             fontWeight: FontWeight.bold,
             color: Colors.white,
           ),
         ),
-        duration: Duration(milliseconds: 800),
-        backgroundColor: Color(0xFF006689),
+        duration: const Duration(milliseconds: 800),
+        backgroundColor: const Color(0xFF006689),
       ),
     );
   }
@@ -439,7 +540,8 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       progressValue = 0.0;
       isPlaying = true;
     });
-    final currentModel = pronunciationData[currentIndex];
+    final data = _activePronunciationList();
+    final currentModel = data[currentIndex % data.length];
     _speakText(currentModel.karaokeLine);
   }
 
@@ -452,6 +554,10 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final activeData = _activePronunciationList();
+    final safeIndex = currentIndex % activeData.length;
+    final currentModel = activeData[safeIndex];
+
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
       body: Center(
@@ -494,6 +600,69 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0EEE8),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() => isPlayGroup = true);
+                              _syncAdminContent();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isPlayGroup ? const Color(0xFF2BB0E6) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '🧸 Play Group (3-4)',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: isPlayGroup ? Colors.white : const Color(0xFF3E484F),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() => isPlayGroup = false);
+                              _syncAdminContent();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              decoration: BoxDecoration(
+                                color: !isPlayGroup ? const Color(0xFF2BB0E6) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '🎒 Kinder (4-5)',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: !isPlayGroup ? Colors.white : const Color(0xFF3E484F),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
                   // Phonics Sound Board Header
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -502,7 +671,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(color: const Color(0xFFF0EEE8), borderRadius: BorderRadius.circular(10)),
-                        child: const Text('26 Sounds', style: TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
+                        child: Text('${activeData.length} Sounds', style: const TextStyle(fontFamily: 'Rubik', fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF845400))),
                       ),
                     ],
                   ),
@@ -513,10 +682,10 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                     height: 80,
                     child: ListView.builder(
                       scrollDirection: Axis.horizontal,
-                      itemCount: pronunciationData.length,
+                      itemCount: activeData.length,
                       itemBuilder: (context, index) {
-                        final item = pronunciationData[index];
-                        final isSelected = currentIndex == index;
+                        final item = activeData[index];
+                        final isSelected = safeIndex == index;
                         return GestureDetector(
                           onTap: () {
                             setState(() {
@@ -583,8 +752,8 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                               children: [
                                 const Text('🎶 ⭐️ 🎶', style: TextStyle(fontSize: 22)),
                                 const SizedBox(height: 6),
-                                Text(pronunciationData[currentIndex % pronunciationData.length].songTitle, style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19))),
-                                Text(pronunciationData[currentIndex % pronunciationData.length].songLevel, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, color: Color(0xFF6E7980))),
+                                Text(currentModel.songTitle, style: const TextStyle(fontFamily: 'Rubik', fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1B1C19))),
+                                Text(currentModel.songLevel, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, color: Color(0xFF6E7980))),
                               ],
                             ),
                           ),
@@ -608,7 +777,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                 decoration: BoxDecoration(color: const Color(0xFF2BB0E6), borderRadius: BorderRadius.circular(10)),
-                                child: Text(pronunciationData[currentIndex % pronunciationData.length].karaokeLine, style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                                child: Text(currentModel.karaokeLine, style: const TextStyle(fontFamily: 'Rubik', fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
                               ),
                             ],
                           ),
@@ -672,7 +841,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                   ),
                   const SizedBox(height: 10),
                   Column(
-                    children: pronunciationData[currentIndex % pronunciationData.length].rhymePairs.map((pair) {
+                    children: currentModel.rhymePairs.map((pair) {
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(10),
@@ -711,7 +880,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                               onTap: () => _speakText(pair['pair']!),
                               child: Container(
                                 padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(color: const Color(0xFF2BB0E6), shape: BoxShape.circle),
+                                decoration: const BoxDecoration(color: Color(0xFF2BB0E6), shape: BoxShape.circle),
                                 child: const Icon(Icons.volume_up, color: Colors.white, size: 16),
                               ),
                             ),

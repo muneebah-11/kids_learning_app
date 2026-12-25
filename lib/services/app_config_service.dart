@@ -97,7 +97,9 @@ class AppConfigService {
         await db.execute('ALTER TABLE $_quizTable ADD COLUMN sub_module TEXT');
       }
       if (!names.contains('stars_reward')) {
-        await db.execute('ALTER TABLE $_quizTable ADD COLUMN stars_reward INTEGER');
+        await db.execute(
+          'ALTER TABLE $_quizTable ADD COLUMN stars_reward INTEGER',
+        );
       }
     } catch (_) {}
   }
@@ -154,14 +156,21 @@ class AppConfigService {
     }
   }
 
-  Future<void> saveSectionsToSqlite(List sections) async {
+  Future<void> saveSectionsToSqlite(
+    List sections, {
+    bool pruneMissing = false,
+  }) async {
     final db = await _getDatabase();
     final batch = db.batch();
+    final syncedIds = <String>[];
+
     for (var i = 0; i < sections.length; i++) {
       final s = sections[i];
       if (s is! Map) continue;
       final id = (s['id'] ?? '').toString().trim();
       if (id.isEmpty) continue;
+      syncedIds.add(id);
+
       final orderVal = (s['order'] is int)
           ? s['order'] as int
           : int.tryParse('${s['order'] ?? (i + 1)}') ?? (i + 1);
@@ -177,11 +186,26 @@ class AppConfigService {
           'prompt_ur': (s['promptUr'] ?? '').toString(),
           'display_order': orderVal,
           'enabled': enabledInt,
-          'updated_at': (s['updatedAt'] ?? DateTime.now().toIso8601String()).toString(),
+          'updated_at': (s['updatedAt'] ?? DateTime.now().toIso8601String())
+              .toString(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
+
+    if (pruneMissing) {
+      if (syncedIds.isEmpty) {
+        batch.delete(_sectionsTable);
+      } else {
+        final placeholders = List.filled(syncedIds.length, '?').join(',');
+        batch.delete(
+          _sectionsTable,
+          where: 'id NOT IN ($placeholders)',
+          whereArgs: syncedIds,
+        );
+      }
+    }
+
     await batch.commit(noResult: true);
   }
 
@@ -194,6 +218,7 @@ class AppConfigService {
     for (var i = 0; i < snap.docs.length; i++) {
       final doc = snap.docs[i];
       final data = doc.data();
+      if (data['deleted'] == true || data['isDeleted'] == true) continue;
       final id = (data['id'] ?? doc.id).toString().trim();
       if (id.isEmpty) continue;
 
@@ -210,15 +235,13 @@ class AppConfigService {
         'promptUr': (data['promptUr'] ?? '').toString(),
         'order': orderVal,
         'enabled': enabledBool,
-        'updatedAt': (data['updatedAt'] ?? DateTime.now().toIso8601String()).toString(),
+        'updatedAt': (data['updatedAt'] ?? DateTime.now().toIso8601String())
+            .toString(),
       });
     }
 
-    if (fetched.isNotEmpty) {
-      await saveSectionsToSqlite(fetched);
-      return await readSectionsFromSqlite();
-    }
-    return [];
+    await saveSectionsToSqlite(fetched, pruneMissing: true);
+    return await readSectionsFromSqlite();
   }
 
   List<String> _parseOptions(dynamic rawOptions) {
@@ -269,8 +292,14 @@ class AppConfigService {
       );
       return rows.map((r) {
         final id = (r['id'] ?? '').toString();
-        final modId = (r['module_id'] ?? 'english_abc').toString().trim().toLowerCase();
-        final itemType = (r['item_type'] ?? 'quiz').toString().trim().toLowerCase();
+        final modId = (r['module_id'] ?? 'english_abc')
+            .toString()
+            .trim()
+            .toLowerCase();
+        final itemType = (r['item_type'] ?? 'quiz')
+            .toString()
+            .trim()
+            .toLowerCase();
         final fallbackStars = _defaultStarsForType(itemType);
         return <String, dynamic>{
           'id': id,
@@ -280,7 +309,8 @@ class AppConfigService {
           'itemType': itemType.isEmpty ? 'quiz' : itemType,
           'starsReward': (r['stars_reward'] is int)
               ? r['stars_reward'] as int
-              : int.tryParse('${r['stars_reward'] ?? fallbackStars}') ?? fallbackStars,
+              : int.tryParse('${r['stars_reward'] ?? fallbackStars}') ??
+                    fallbackStars,
           'order': (r['display_order'] is int) ? r['display_order'] as int : 1,
           'questionEn': (r['question_en'] ?? '').toString(),
           'questionUr': (r['question_ur'] ?? '').toString(),
@@ -293,20 +323,29 @@ class AppConfigService {
     }
   }
 
-  Future<void> saveQuizItemsToSqlite(List items) async {
+  Future<void> saveQuizItemsToSqlite(
+    List items, {
+    bool pruneMissing = false,
+  }) async {
     final db = await _getDatabase();
     final batch = db.batch();
+    final syncedIds = <String>[];
+
     for (var i = 0; i < items.length; i++) {
       final q = items[i];
       if (q is! Map) continue;
       final id = (q['id'] ?? '').toString().trim();
       if (id.isEmpty) continue;
+      syncedIds.add(id);
+
       final modId = (q['moduleId'] ?? q['module_id'] ?? 'english_abc')
           .toString()
           .trim()
           .toLowerCase();
       final ageGroup = _normalizeAge(q['ageGroup'] ?? q['age_group']);
-      final subModule = (q['subModule'] ?? q['sub_module'] ?? '').toString().trim();
+      final subModule = (q['subModule'] ?? q['sub_module'] ?? '')
+          .toString()
+          .trim();
       final itemType = (q['itemType'] ?? q['item_type'] ?? 'quiz')
           .toString()
           .trim()
@@ -315,7 +354,10 @@ class AppConfigService {
       final fallbackStars = _defaultStarsForType(safeType);
       final starsVal = (q['starsReward'] is int)
           ? q['starsReward'] as int
-          : int.tryParse('${q['starsReward'] ?? q['stars_reward'] ?? fallbackStars}') ?? fallbackStars;
+          : int.tryParse(
+                  '${q['starsReward'] ?? q['stars_reward'] ?? fallbackStars}',
+                ) ??
+                fallbackStars;
       final orderVal = (q['order'] is int)
           ? q['order'] as int
           : int.tryParse('${q['order'] ?? (i + 1)}') ?? (i + 1);
@@ -333,13 +375,29 @@ class AppConfigService {
           'display_order': orderVal,
           'question_en': (q['questionEn'] ?? q['contentEn'] ?? '').toString(),
           'question_ur': (q['questionUr'] ?? q['contentUr'] ?? '').toString(),
-          'correct_answer': (q['correctAnswer'] ?? q['correct_answer'] ?? '').toString(),
+          'correct_answer':
+              (q['correctAnswer'] ?? q['correct_answer'] ?? '').toString(),
           'options_json': jsonEncode(opts),
-          'updated_at': (q['updatedAt'] ?? DateTime.now().toIso8601String()).toString(),
+          'updated_at': (q['updatedAt'] ?? DateTime.now().toIso8601String())
+              .toString(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
+
+    if (pruneMissing) {
+      if (syncedIds.isEmpty) {
+        batch.delete(_quizTable);
+      } else {
+        final placeholders = List.filled(syncedIds.length, '?').join(',');
+        batch.delete(
+          _quizTable,
+          where: 'id NOT IN ($placeholders)',
+          whereArgs: syncedIds,
+        );
+      }
+    }
+
     await batch.commit(noResult: true);
   }
 
@@ -352,6 +410,7 @@ class AppConfigService {
     for (var i = 0; i < snap.docs.length; i++) {
       final doc = snap.docs[i];
       final data = doc.data();
+      if (data['deleted'] == true || data['isDeleted'] == true) continue;
       final id = (data['id'] ?? doc.id).toString().trim();
       if (id.isEmpty) continue;
 
@@ -360,7 +419,9 @@ class AppConfigService {
           .trim()
           .toLowerCase();
       final ageGroup = _normalizeAge(data['ageGroup'] ?? data['age_group']);
-      final subModule = (data['subModule'] ?? data['sub_module'] ?? '').toString().trim();
+      final subModule = (data['subModule'] ?? data['sub_module'] ?? '')
+          .toString()
+          .trim();
       final itemType = (data['itemType'] ?? data['item_type'] ?? 'quiz')
           .toString()
           .trim()
@@ -369,7 +430,10 @@ class AppConfigService {
       final fallbackStars = _defaultStarsForType(safeType);
       final starsVal = (data['starsReward'] is num)
           ? (data['starsReward'] as num).toInt()
-          : int.tryParse('${data['starsReward'] ?? data['stars_reward'] ?? fallbackStars}') ?? fallbackStars;
+          : int.tryParse(
+                  '${data['starsReward'] ?? data['stars_reward'] ?? fallbackStars}',
+                ) ??
+                fallbackStars;
       final orderVal = (data['order'] is num)
           ? (data['order'] as num).toInt()
           : (i + 1);
@@ -384,17 +448,16 @@ class AppConfigService {
         'order': orderVal,
         'questionEn': (data['questionEn'] ?? data['contentEn'] ?? '').toString(),
         'questionUr': (data['questionUr'] ?? data['contentUr'] ?? '').toString(),
-        'correctAnswer': (data['correctAnswer'] ?? data['correct_answer'] ?? '').toString(),
+        'correctAnswer':
+            (data['correctAnswer'] ?? data['correct_answer'] ?? '').toString(),
         'options': _parseOptions(data['options']),
-        'updatedAt': (data['updatedAt'] ?? DateTime.now().toIso8601String()).toString(),
+        'updatedAt': (data['updatedAt'] ?? DateTime.now().toIso8601String())
+            .toString(),
       });
     }
 
-    if (fetched.isNotEmpty) {
-      await saveQuizItemsToSqlite(fetched);
-      return await readQuizItemsFromSqlite();
-    }
-    return [];
+    await saveQuizItemsToSqlite(fetched, pruneMissing: true);
+    return await readQuizItemsFromSqlite();
   }
 
   Future<int> rewardStarsForItem({
@@ -475,9 +538,7 @@ class AppConfigService {
         _config['modules'] = syncedSections;
       }
       final syncedQuizItems = await syncQuizItemsToSqlite();
-      if (syncedQuizItems.isNotEmpty) {
-        _config['quizItems'] = syncedQuizItems;
-      }
+      _config['quizItems'] = syncedQuizItems;
       return 'Synced v${_config['version'] ?? '1.0.0'} • Firestore + SQLite ready';
     } catch (_) {
       if (sqliteSections.isNotEmpty || sqliteQuizItems.isNotEmpty) {

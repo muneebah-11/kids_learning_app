@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 class _NumberInfo {
   final String en;
@@ -47,6 +49,20 @@ String _resolveTracingModeFromAge(dynamic childAge, dynamic childClass) {
   return 'playGroup';
 }
 
+String _normalizeTracingAgeGroup(
+  dynamic rawAgeGroup, {
+  required _MathGroupMode fallbackMode,
+}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackMode == _MathGroupMode.kinder ? '4-5' : '3-4';
+}
+
 Future<int> _resolveTracingChildId(int? providedChildId) async {
   return DatabaseHelper.instance.resolveTargetChildId(providedChildId);
 }
@@ -91,7 +107,7 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
   static const Color _onSurfaceVariant = Color(0xFF40484D);
   static const Color _amberShadow = Color(0xFFD4880E);
 
-  static const Map<int, _NumberInfo> _numbersData = {
+  static const Map<int, _NumberInfo> _baseNumbersData = {
     1: _NumberInfo(en: 'One', ur: 'ایک'),
     2: _NumberInfo(en: 'Two', ur: 'دو'),
     3: _NumberInfo(en: 'Three', ur: 'تین'),
@@ -121,6 +137,10 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
     _tertiaryContainer,
   ];
 
+  late Map<int, _NumberInfo> _numbersData;
+  late List<int> _pgNumbers;
+  late List<int> _kgNumbers;
+
   late _MathGroupMode _currentMode;
   late _MathGroupMode _childProfileMode;
   late int _activeNumber;
@@ -144,8 +164,16 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
   List<_DrawnStroke> get _currentStrokes =>
       _strokesByKey.putIfAbsent(_stateKey, () => []);
 
-  (int, int) get _range =>
-      _currentMode == _MathGroupMode.playGroup ? (1, 10) : (11, 20);
+  List<int> get _modeNumbers =>
+      _currentMode == _MathGroupMode.playGroup ? _pgNumbers : _kgNumbers;
+
+  (int, int) get _range {
+    final nums = _modeNumbers;
+    if (nums.isEmpty) {
+      return _currentMode == _MathGroupMode.playGroup ? (1, 10) : (11, 20);
+    }
+    return (nums.first, nums.last);
+  }
 
   bool get _isAllowedSectionForStars => _currentMode == _childProfileMode;
 
@@ -156,6 +184,10 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
   @override
   void initState() {
     super.initState();
+    _numbersData = Map<int, _NumberInfo>.from(_baseNumbersData);
+    _pgNumbers = List<int>.generate(10, (i) => i + 1);
+    _kgNumbers = List<int>.generate(10, (i) => i + 11);
+
     final resolved =
         _resolveTracingModeFromAge(widget.childAge, widget.childClass);
     _childProfileMode =
@@ -164,6 +196,75 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
     _activeNumber = _currentMode == _MathGroupMode.playGroup ? 1 : 11;
     _initTts();
     _loadOverallStars();
+    _syncAdminTracingNumbers(_currentMode);
+  }
+
+  Future<void> _syncAdminTracingNumbers(_MathGroupMode mode) async {
+    final expectedAgeGroup = mode == _MathGroupMode.kinder ? '4-5' : '3-4';
+    final baseList = mode == _MathGroupMode.playGroup
+        ? List<int>.generate(10, (i) => i + 1)
+        : List<int>.generate(10, (i) => i + 11);
+
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'math_numbers',
+        ageGroup: expectedAgeGroup,
+        subModule: 'maths_tracing',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        try {
+          final itemAge = _normalizeTracingAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackMode: mode,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      final updatedMap = Map<int, _NumberInfo>.from(_baseNumbersData);
+      final adminNums = <int>[];
+
+      for (final adminItem in filteredItems) {
+        final parsed = int.tryParse(adminItem.correctAnswer.trim()) ??
+            int.tryParse(adminItem.id.replaceAll(RegExp(r'[^0-9]'), ''));
+        if (parsed == null) continue;
+        if (!adminNums.contains(parsed)) {
+          adminNums.add(parsed);
+        }
+        final existing = updatedMap[parsed];
+        updatedMap[parsed] = _NumberInfo(
+          en: adminItem.questionEn.isNotEmpty
+              ? adminItem.questionEn
+              : (existing?.en ?? '$parsed'),
+          ur: adminItem.questionUr.isNotEmpty
+              ? adminItem.questionUr
+              : (existing?.ur ?? '$parsed'),
+        );
+      }
+
+      final mergedList = <int>[
+        ...adminNums,
+        ...baseList.where((n) => !adminNums.contains(n)),
+      ];
+
+      setState(() {
+        _numbersData = updatedMap;
+        if (mode == _MathGroupMode.playGroup) {
+          _pgNumbers = mergedList;
+        } else {
+          _kgNumbers = mergedList;
+        }
+        if (!mergedList.contains(_activeNumber) && mergedList.isNotEmpty) {
+          _activeNumber = mergedList.first;
+        }
+      });
+    } catch (e) {
+      debugPrint('MathsTracing admin sync error: $e');
+    }
   }
 
   Future<void> _initTts() async {
@@ -207,20 +308,24 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
   }
 
   void _stepNumber(int delta) {
-    final (start, end) = _range;
-    final count = end - start + 1;
-    final next =
-        start + (((_activeNumber - start + delta) % count + count) % count);
-    _selectNumber(next);
+    final nums = _modeNumbers;
+    if (nums.isEmpty) return;
+    final currentIdx = nums.indexOf(_activeNumber);
+    final safeIdx = currentIdx < 0 ? 0 : currentIdx;
+    final nextIdx = (safeIdx + delta + nums.length) % nums.length;
+    _selectNumber(nums[nextIdx]);
   }
 
   void _switchMode(_MathGroupMode mode) {
     if (_currentMode == mode) return;
+    final targetNums = mode == _MathGroupMode.playGroup ? _pgNumbers : _kgNumbers;
     setState(() {
       _currentMode = mode;
-      _activeNumber = mode == _MathGroupMode.playGroup ? 1 : 11;
+      _activeNumber =
+          targetNums.isNotEmpty ? targetNums.first : (mode == _MathGroupMode.playGroup ? 1 : 11);
       _statusMessage = null;
     });
+    _syncAdminTracingNumbers(mode);
   }
 
   void _undoStroke() {
@@ -283,7 +388,7 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
     );
   }
 
-  /// Strict shape/zone check so drawn strokes match the selected number (1-20)
+  /// Strict shape/zone check so drawn strokes match the selected number (1-20+)
   bool _isWorkValidForNumber(int number) {
     final strokes = _currentStrokes;
     if (strokes.isEmpty || _padSize.width <= 0 || _padSize.height <= 0) {
@@ -366,7 +471,6 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
         _currentMode == _MathGroupMode.playGroup ? 85.0 : 105.0;
     if (totalLength < minLength || spanY < 32.0) return false;
 
-    // Two-digit numbers (10-20) should span wider across left & right zones
     if (number >= 10) {
       return spanX >= 52.0 &&
           leftRatio >= 0.12 &&
@@ -402,7 +506,8 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
   }
 
   Future<void> _onSaveAndDone() async {
-    final info = _numbersData[_activeNumber]!;
+    final info = _numbersData[_activeNumber] ??
+        _NumberInfo(en: '$_activeNumber', ur: '$_activeNumber');
     final isValid = _isWorkValidForNumber(_activeNumber);
 
     if (!isValid) {
@@ -423,8 +528,7 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
       return;
     }
 
-    final (start, end) = _range;
-    final int totalInRange = end - start + 1;
+    final int totalInRange = _modeNumbers.length.clamp(1, 999);
     final int completedCount = _rewardedKeys
         .where((k) => k.startsWith('${_currentMode.name}_'))
         .length;
@@ -455,6 +559,22 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
           completedLessons: effectiveCompleted,
           totalLessons: totalInRange,
           minutesSpent: 1,
+        );
+        unawaited(
+          AdminContentScan.instance
+              .recordProgressAndSync(
+            childId: childId,
+            childName: 'Child',
+            ageGroup: _currentMode == _MathGroupMode.kinder ? '4-5' : '3-4',
+            moduleId: 'math_numbers',
+            itemId: 'tracing_${modeSuffix}_$_activeNumber',
+            stars: 10,
+            subjectKey: 'math',
+            subModule: 'maths_tracing',
+            itemType: 'content',
+            completedLessonsDelta: 1,
+          )
+              .catchError((_) {}),
         );
         final refreshedReport =
             await DatabaseHelper.instance.getReportForChild(childId);
@@ -531,8 +651,9 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final info = _numbersData[_activeNumber]!;
-    final (rangeStart, rangeEnd) = _range;
+    final info = _numbersData[_activeNumber] ??
+        _NumberInfo(en: '$_activeNumber', ur: '$_activeNumber');
+    final nums = _modeNumbers;
     final isPlayGroup = _currentMode == _MathGroupMode.playGroup;
 
     return Scaffold(
@@ -834,11 +955,11 @@ class _MathsTracingScreenState extends State<MathsTracingScreen> {
                           height: 52,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
-                            itemCount: rangeEnd - rangeStart + 1,
+                            itemCount: nums.length,
                             separatorBuilder: (_, __) =>
                                 const SizedBox(width: 8),
                             itemBuilder: (context, idx) {
-                              final numVal = rangeStart + idx;
+                              final numVal = nums[idx];
                               final isSelected = numVal == _activeNumber;
                               return GestureDetector(
                                 onTap: () => _selectNumber(numVal),

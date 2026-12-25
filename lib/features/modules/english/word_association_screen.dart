@@ -43,14 +43,29 @@ class WordAssociationModel {
   });
 }
 
+String _normalizeWordAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlayGroup}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackIsPlayGroup ? '3-4' : '4-5';
+}
+
 class WordAssociationScreen extends StatefulWidget {
   final int childId;
   final String childName;
+  final dynamic childAge;
+  final String? childClass;
 
   const WordAssociationScreen({
     Key? key,
     this.childId = 2,
     this.childName = 'ansa',
+    this.childAge,
+    this.childClass,
   }) : super(key: key);
 
   @override
@@ -331,18 +346,39 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
   @override
   void initState() {
     super.initState();
+    final classStr = (widget.childClass ?? '').toLowerCase();
+    final ageStr = (widget.childAge ?? '').toString();
+    if (classStr.contains('kinder') || classStr.contains('kg') || classStr.contains('4-5') || ageStr.contains('4') || ageStr.contains('5')) {
+      isPlayGroup = false;
+    }
     wordAssocList = List<WordAssociationModel>.from(_baseWordAssocList);
     _initTts();
     _syncAdminWordItems();
   }
 
   Future<void> _syncAdminWordItems() async {
-    final adminItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+    final expectedAgeGroup = isPlayGroup ? '3-4' : '4-5';
+    final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
       moduleId: 'english_abc',
-      ageGroup: isPlayGroup ? '3-4' : '4-5',
+      ageGroup: expectedAgeGroup,
       subModule: 'word_association',
+      itemType: 'lesson',
     );
     if (!mounted) return;
+
+    final adminItems = rawItems.where((item) {
+      final itemType = (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
+      if (itemType != 'lesson') return false;
+      try {
+        final itemAge = _normalizeWordAgeGroup(
+          (item as dynamic).ageGroup,
+          fallbackIsPlayGroup: isPlayGroup,
+        );
+        return itemAge == expectedAgeGroup;
+      } catch (_) {
+        return true;
+      }
+    }).toList();
 
     final merged = AdminContentScan.instance.mergeWithBaseList<WordAssociationModel>(
       baseItems: _baseWordAssocList,

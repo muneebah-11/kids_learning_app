@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 import 'settings_models.dart';
 
 class SupportUpdatesController {
@@ -19,7 +20,7 @@ class SupportUpdatesController {
   static const Color onSurface = Color(0xFF1B1C19);
   static const Color onSurfaceVariant = Color(0xFF40484D);
 
- // ================= SEND FEEDBACK =================
+  // ================= SEND FEEDBACK =================
   static Future<void> openFeedbackModal({
     required BuildContext context,
     required bool isUrdu,
@@ -319,19 +320,50 @@ class SupportUpdatesController {
     Future<String?> Function()? onSyncUpdates,
   }) async {
     String? customMsg;
+    bool syncedOnline = false;
+
     try {
       if (onSyncUpdates != null) {
         customMsg = await onSyncUpdates();
+        // Callback ke baad bhi listeners ko notify karne ke liye syncRevision increment check
+        if (AdminContentScan.instance.lastSyncStatus.value == null) {
+          AdminContentScan.instance.syncRevision.value++;
+        }
       } else {
-        await Future<void>.delayed(const Duration(milliseconds: 900));
+        syncedOnline = await AdminContentScan.instance.forceSyncFromSettings(
+          preferServer: true,
+        );
+        customMsg = AdminContentScan.instance.lastSyncStatus.value;
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('SupportUpdatesController.checkUpdates error: $e');
       customMsg = null;
     }
 
-    return customMsg ??
-        (isUrdu
+    if (customMsg != null && customMsg.trim().isNotEmpty) {
+      return customMsg;
+    }
+
+    return syncedOnline
+        ? (isUrdu
             ? 'اپڈیٹڈ • آف لائن تیار (ابھی سنک ہوا)'
-            : 'Up to date • Offline ready (Synced just now)');
+            : 'Up to date • Offline ready (Synced just now)')
+        : (isUrdu
+            ? 'آف لائن کیش فعال • محفوظ شدہ مواد تیار'
+            : 'Offline cache active • Saved content ready');
+  }
+
+  static Future<void> checkUpdatesAndNotify({
+    required BuildContext context,
+    required bool isUrdu,
+    Future<String?> Function()? onSyncUpdates,
+    ValueChanged<String>? onToast,
+  }) async {
+    final status = await checkUpdates(
+      isUrdu: isUrdu,
+      onSyncUpdates: onSyncUpdates,
+    );
+    if (!context.mounted) return;
+    onToast?.call(status);
   }
 }

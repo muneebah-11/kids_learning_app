@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import '../../../../services/admin_content_sync.dart';
 
 void main() {
   runApp(const MatchPuzzleApp());
@@ -80,6 +82,17 @@ String _resolvePuzzleGradeFromAge(dynamic childAge, dynamic childClass) {
   return 'pg';
 }
 
+String _normalizePuzzleAgeGroup(dynamic rawAgeGroup, {required String fallbackMode}) {
+  final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
+  if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
+    return '4-5';
+  }
+  if (value.contains('3-4') || value.contains('pg') || value.contains('play')) {
+    return '3-4';
+  }
+  return fallbackMode == 'kg' ? '4-5' : '3-4';
+}
+
 class MatchPuzzleScreen extends StatefulWidget {
   final int? childId;
   final dynamic childAge;
@@ -115,7 +128,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
 
   bool get _canEarnStarsInCurrentMode => currentMode == childAllowedMode;
 
-  final Map<String, List<PuzzleItem>> datasets = {
+  final Map<String, List<PuzzleItem>> _baseDatasets = {
     'pg': [
       const PuzzleItem(
         id: 'pg_1',
@@ -222,15 +235,87 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
     ],
   };
 
+  late Map<String, List<PuzzleItem>> datasets;
+
   @override
   void initState() {
     super.initState();
+    datasets = {
+      'pg': List<PuzzleItem>.from(_baseDatasets['pg']!),
+      'kg': List<PuzzleItem>.from(_baseDatasets['kg']!),
+    };
     childAllowedMode =
         _resolvePuzzleGradeFromAge(widget.childAge, widget.childClass);
     currentMode = childAllowedMode;
     _initTts();
     _loadInitialStars();
     _loadRound(currentMode, false);
+    _syncAdminPuzzleItems(currentMode);
+  }
+
+  Future<void> _syncAdminPuzzleItems(String mode) async {
+    final expectedAgeGroup = mode == 'kg' ? '4-5' : '3-4';
+    final baseList = _baseDatasets[mode]!;
+
+    try {
+      final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'math_numbers',
+        ageGroup: expectedAgeGroup,
+        subModule: 'match_puzzle',
+      );
+      if (!mounted) return;
+
+      final filteredItems = rawItems.where((item) {
+        try {
+          final itemAge = _normalizePuzzleAgeGroup(
+            (item as dynamic).ageGroup,
+            fallbackMode: mode,
+          );
+          return itemAge == expectedAgeGroup;
+        } catch (_) {
+          return true;
+        }
+      }).toList();
+
+      final syncedItems = filteredItems.map((adminItem) {
+        final parsedVal = int.tryParse(adminItem.correctAnswer.trim()) ??
+            (mode == 'kg' ? 12 : 4);
+        final safeVal = parsedVal.clamp(1, 30);
+        final emoji = mode == 'kg' ? '💎' : '🍎';
+
+        return PuzzleItem(
+          id: 'admin_${mode}_${adminItem.id}',
+          value: safeVal,
+          type: mode,
+          items: mode == 'pg' ? List.filled(safeVal.clamp(1, 8), emoji) : null,
+          itemEmoji: mode == 'kg' ? emoji : null,
+          count: mode == 'kg' ? safeVal : null,
+          countBadge: '$safeVal',
+          leftLabelEn: adminItem.questionEn.isNotEmpty
+              ? adminItem.questionEn
+              : '$safeVal Items',
+          leftLabelUr: adminItem.questionUr.isNotEmpty
+              ? adminItem.questionUr
+              : '$safeVal اشیاء',
+          rightDisplay: '$safeVal',
+          wordEn: adminItem.questionEn.isNotEmpty
+              ? adminItem.questionEn
+              : '$safeVal',
+          wordUr: adminItem.questionUr.isNotEmpty
+              ? adminItem.questionUr
+              : '$safeVal',
+        );
+      }).toList();
+
+      // Replace only this mode's dataset (strictly scoped to current age group)
+      datasets[mode] = [...syncedItems, ...baseList];
+
+      if (currentMode == mode) {
+        _loadRound(mode, useAlt);
+      }
+    } catch (e) {
+      debugPrint('MatchPuzzle admin sync error: $e');
+    }
   }
 
   Future<void> _initTts() async {
@@ -348,6 +433,22 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
           completedLessons: activeLevelData.length,
           totalLessons: activeLevelData.length,
           minutesSpent: 1,
+        );
+        unawaited(
+          AdminContentScan.instance
+              .recordProgressAndSync(
+            childId: childId,
+            childName: 'Child',
+            ageGroup: currentMode == 'kg' ? '4-5' : '3-4',
+            moduleId: 'math_numbers',
+            itemId: 'match_puzzle_${currentMode}_round',
+            stars: 1,
+            subjectKey: 'math',
+            subModule: 'match_puzzle',
+            itemType: 'puzzle',
+            completedLessonsDelta: 1,
+          )
+              .catchError((_) {}),
         );
         final updatedReport =
             await DatabaseHelper.instance.getReportForChild(childId);
@@ -655,7 +756,10 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                         children: [
                           Expanded(
                             child: InkWell(
-                              onTap: () => _loadRound('pg', false),
+                              onTap: () {
+                                _loadRound('pg', false);
+                                _syncAdminPuzzleItems('pg');
+                              },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 10,
@@ -699,7 +803,10 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                           ),
                           Expanded(
                             child: InkWell(
-                              onTap: () => _loadRound('kg', false),
+                              onTap: () {
+                                _loadRound('kg', false);
+                                _syncAdminPuzzleItems('kg');
+                              },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 10,

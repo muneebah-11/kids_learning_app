@@ -133,6 +133,16 @@ function getFirestoreDb() {
   return null;
 }
 
+async function waitForFirestoreDb(maxWaitMs = 2500) {
+  const start = Date.now();
+  while (Date.now() - start < maxWaitMs) {
+    const db = getFirestoreDb();
+    if (db) return db;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return getFirestoreDb();
+}
+
 function saveAdminOverrideIds() {
   localStorage.setItem(ADMIN_OVERRIDE_IDS_KEY, JSON.stringify(Array.from(adminOverrideIds)));
 }
@@ -284,7 +294,7 @@ function normalizeQuizItem(row, index, activeConfig) {
     ? row.options
     : String(row.options || '').split(',');
   const options = rawOptions.map(s => String(s || '').trim()).filter(Boolean);
-  const modId = String(row.moduleId || row.module_id || 'english_abc').trim().toLowerCase() || 'english_abc';
+  const modId = String(row.moduleId || row.module_id || row.module || 'english_abc').trim().toLowerCase() || 'english_abc';
   const ageGroup = normalizeSectionValue(row.ageGroup ?? row.age_group ?? row.section, '');
   const subModule = String(row.subModule || row.sub_module || row.screenTag || defaultSubModuleForModule(modId)).trim();
   const rawType = String(row.itemType || row.item_type || row.type || 'quiz').trim().toLowerCase();
@@ -296,9 +306,11 @@ function normalizeQuizItem(row, index, activeConfig) {
   return {
     id,
     moduleId: modId,
+    module: modId,
     ageGroup,
     subModule,
     itemType,
+    type: itemType,
     starsReward: parseInt(row.starsReward ?? row.stars_reward ?? fallbackStars, 10) || fallbackStars,
     order: parseInt(row.order ?? (index + 1), 10) || (index + 1),
     questionEn: String(row.questionEn ?? row.contentEn ?? row.titleEn ?? '').trim(),
@@ -335,8 +347,10 @@ saveAdminOverrideIds();
 let feedbacks = (JSON.parse(localStorage.getItem(FEEDBACK_KEY)) || defaultFeedback).map(normalizeFeedbackItem);
 
 async function upsertDocToFirestore(collectionName, docId, payload) {
-  const db = getFirestoreDb();
-  if (!db) return;
+  const db = await waitForFirestoreDb();
+  if (!db) {
+    throw new Error('Firestore DB is not initialized yet.');
+  }
   if (typeof db.collection === 'function') {
     await db.collection(collectionName).doc(docId).set(payload, { merge: true });
   } else {
@@ -346,8 +360,10 @@ async function upsertDocToFirestore(collectionName, docId, payload) {
 }
 
 async function deleteDocFromFirestore(collectionName, docId) {
-  const db = getFirestoreDb();
-  if (!db) return;
+  const db = await waitForFirestoreDb();
+  if (!db) {
+    throw new Error('Firestore DB is not initialized yet.');
+  }
   if (typeof db.collection === 'function') {
     await db.collection(collectionName).doc(docId).delete();
   } else {
@@ -357,7 +373,7 @@ async function deleteDocFromFirestore(collectionName, docId) {
 }
 
 async function fetchCollectionDocs(collectionName) {
-  const db = getFirestoreDb();
+  const db = await waitForFirestoreDb();
   if (!db) return null;
   if (typeof db.collection === 'function') {
     const snap = await db.collection(collectionName).get();
@@ -381,8 +397,13 @@ async function upsertQuizItemToFirestore(itemId, payload) {
   await upsertDocToFirestore(QUIZ_COLLECTION, itemId, { ...payload, isAdminItem: true });
 }
 
-async function deleteQuizItemFromFirestore(itemId) {
-  await deleteDocFromFirestore(QUIZ_COLLECTION, itemId);
+async function deleteQuizItemDocFromFirestore(itemId) {
+  if (!itemId) return;
+  if (typeof window.deleteQuizItemFromFirestore === 'function' && window.deleteQuizItemFromFirestore !== deleteQuizItemDocFromFirestore) {
+    await window.deleteQuizItemFromFirestore(itemId);
+    return;
+  }
+  await deleteDocFromFirestore(QUIZ_COLLECTION, String(itemId));
 }
 
 async function upsertIslamicItemToFirestore(itemId, payload) {
@@ -576,11 +597,15 @@ async function restoreDefaultContent() {
 
   for (const id of adminQuizIds) {
     try {
-      await deleteQuizItemFromFirestore(id);
-    } catch (_) {}
+      await deleteQuizItemDocFromFirestore(id);
+    } catch (err) {
+      console.warn('Restore deleteQuizItem failed:', id, err);
+    }
     try {
       await deleteIslamicItemFromFirestore(id);
-    } catch (_) {}
+    } catch (err) {
+      console.warn('Restore deleteIslamicItem failed:', id, err);
+    }
     if (defaultQuizMap.has(id)) {
       try {
         await upsertDocToFirestore(QUIZ_COLLECTION, id, {
@@ -588,7 +613,9 @@ async function restoreDefaultContent() {
           isAdminItem: false,
           updatedAt: new Date().toISOString()
         });
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Restore upsertQuizItem failed:', id, err);
+      }
     }
     if (defaultIslamicMap.has(id)) {
       try {
@@ -597,7 +624,9 @@ async function restoreDefaultContent() {
           isAdminItem: false,
           updatedAt: new Date().toISOString()
         });
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Restore upsertIslamicItem failed:', id, err);
+      }
     }
   }
 
@@ -820,7 +849,7 @@ function editQuiz(id) {
 
 async function deleteQuiz(id) {
   try {
-    await deleteQuizItemFromFirestore(id);
+    await deleteQuizItemDocFromFirestore(id);
   } catch (err) {
     console.error('Firestore deleteQuiz error:', err);
     alert('Firestore se delete nahi ho saka: ' + err.message);
@@ -1241,9 +1270,13 @@ function renderAll() {
   }
 }
 
-syncScreenDropdownByModule();
-renderAll();
-syncLearningSectionsFromFirestore();
-syncQuizItemsFromFirestore();
-syncIslamicItemsFromFirestore();
-syncProgressFromFirestore();
+window.addEventListener('DOMContentLoaded', () => {
+  syncScreenDropdownByModule();
+  renderAll();
+  setTimeout(() => {
+    syncLearningSectionsFromFirestore();
+    syncQuizItemsFromFirestore();
+    syncIslamicItemsFromFirestore();
+    syncProgressFromFirestore();
+  }, 150);
+});
