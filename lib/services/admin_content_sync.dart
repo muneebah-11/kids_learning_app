@@ -46,16 +46,24 @@ class AdminSyncedItem {
     this.isDeleted = false,
   });
 
-  static String _normalizeAgeGroupFilter(String? rawAge) {
+  static String normalizeAgeGroupFilter(String? rawAge) {
+    final value = (rawAge ?? '').trim().toLowerCase();
+    if (value.contains('4-5') ||
+        value.contains('kg') ||
+        value.contains('kinder')) {
+      return '4-5';
+    }
+    if (value.contains('3-4') ||
+        value.contains('pg') ||
+        value.contains('play')) {
+      return '3-4';
+    }
     final stage = DatabaseHelper.normalizeSectionStage(rawAge);
     return stage == 'kg' ? '4-5' : '3-4';
   }
 
   static String normalizeModuleKey(String raw) {
-    final key = raw
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s\-]+'), '_');
+    final key = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s\-]+'), '_');
 
     if (key.isEmpty) return 'english_abc';
     if (key == 'shapes_colors' ||
@@ -81,12 +89,41 @@ class AdminSyncedItem {
     if (key == 'stories' || key == 'story') {
       return 'stories';
     }
+    if (key == 'islamic' || key == 'islamic_content' || key == 'islam') {
+      return 'islamic_content';
+    }
+    return key;
+  }
+
+  static String normalizeSubModuleKey(String? raw) {
+    final key = (raw ?? '')
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s\-&]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_|_$'), '');
+
+    if (key == 'fun_activities_puzzles' ||
+        key == 'fun_and_puzzles' ||
+        key == 'fun_puzzles' ||
+        key == 'puzzles') {
+      return 'fun_puzzles';
+    }
+    if (key == 'word_assoc' || key == 'vocabulary') {
+      return 'word_association';
+    }
+    if (key == 'body_parts_main' || key == 'body_parts_parts') {
+      return 'parts';
+    }
     return key;
   }
 
   static String normalizeItemType(String? rawType) {
     final t = (rawType ?? 'quiz').trim().toLowerCase();
-    if (t.contains('lesson') || t.contains('content')) {
+    if (t.contains('lesson') ||
+        t.contains('content') ||
+        t.contains('rhyme') ||
+        t.contains('song')) {
       return 'lesson';
     }
     return 'quiz';
@@ -113,7 +150,8 @@ class AdminSyncedItem {
         'deleted': isDeleted,
       };
 
-  factory AdminSyncedItem.fromMap(Map<String, dynamic> map, {String? fallbackId}) {
+  factory AdminSyncedItem.fromMap(Map<String, dynamic> map,
+      {String? fallbackId}) {
     final id = (map['id'] ?? fallbackId ?? '').toString().trim();
     final rawMod = (map['moduleId'] ??
             map['module_id'] ??
@@ -128,12 +166,12 @@ class AdminSyncedItem {
         (map['ageGroup'] ?? map['age_group'] ?? map['section'] ?? '3-4')
             .toString()
             .trim();
-    final ageGroup = _normalizeAgeGroupFilter(rawAge);
+    final ageGroup = normalizeAgeGroupFilter(rawAge);
 
-    final subModule =
-        (map['subModule'] ?? map['sub_module'] ?? map['screenTag'] ?? '')
-            .toString()
-            .trim();
+    final subModule = normalizeSubModuleKey(
+      (map['subModule'] ?? map['sub_module'] ?? map['screenTag'] ?? '')
+          .toString(),
+    );
 
     final itemType = normalizeItemType(
       (map['itemType'] ?? map['item_type'] ?? map['type'] ?? 'quiz').toString(),
@@ -199,10 +237,20 @@ class AdminContentScan {
 
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  /// Settings -> Check for Updates / Scan button is listener ko observe karega.
   final ValueNotifier<int> syncRevision = ValueNotifier<int>(0);
   final ValueNotifier<bool> isSyncing = ValueNotifier<bool>(false);
   final ValueNotifier<String?> lastSyncStatus = ValueNotifier<String?>(null);
+  final ValueNotifier<Set<String>> lastRemovedQuizIds =
+      ValueNotifier<Set<String>>(<String>{});
+  final ValueNotifier<Set<String>> lastRemovedIslamicIds =
+      ValueNotifier<Set<String>>(<String>{});
+
+  Map<String, dynamic>? _safeDocMap(dynamic rawData) {
+    if (rawData == null) return null;
+    if (rawData is Map<String, dynamic>) return rawData;
+    if (rawData is Map) return Map<String, dynamic>.from(rawData);
+    return null;
+  }
 
   bool _matchesQuizFilters(
     AdminSyncedItem item, {
@@ -222,15 +270,24 @@ class AdminContentScan {
       return false;
     }
 
-    if (strictSubModule && subModule != null && subModule.trim().isNotEmpty) {
-      final wanted = subModule.trim().toLowerCase();
-      final actual = item.subModule.trim().toLowerCase();
-      if (actual.isNotEmpty && actual != wanted) return false;
+    if (subModule != null && subModule.trim().isNotEmpty) {
+      final wanted = AdminSyncedItem.normalizeSubModuleKey(subModule);
+      final actual = AdminSyncedItem.normalizeSubModuleKey(item.subModule);
+      if (strictSubModule) {
+        if (actual != wanted) return false;
+      } else if (actual.isNotEmpty && actual != wanted) {
+        final idLower = item.id.toLowerCase();
+        final looksLikeFindQuiz =
+            wanted == 'find_numbers_quiz' && idLower.contains('find_');
+        if (!looksLikeFindQuiz) return false;
+      }
     }
 
-    if (strictItemType && itemType != null && itemType.trim().isNotEmpty) {
+    if (itemType != null && itemType.trim().isNotEmpty) {
       final normalizedWanted = AdminSyncedItem.normalizeItemType(itemType);
-      if (item.itemType != normalizedWanted) return false;
+      if (strictItemType && item.itemType != normalizedWanted) {
+        return false;
+      }
     }
     return true;
   }
@@ -270,46 +327,69 @@ class AdminContentScan {
     return prefs.getString(_lastSyncAtKey);
   }
 
-  /// Settings ke "Scan / Check Updates" button se call karo.
-  /// Firestore se fresh data laata hai, cache update karta hai, aur sab screens ko notify karta hai.
   Future<bool> forceSyncFromSettings({bool preferServer = true}) async {
     if (isSyncing.value) return false;
     isSyncing.value = true;
     try {
-      final quizSnap = await _firestore
-          .collection('quiz_items')
-          .get(GetOptions(source: preferServer ? Source.server : Source.cache));
+      QuerySnapshot quizSnap;
+      try {
+        quizSnap = await _firestore.collection('quiz_items').get(
+            GetOptions(source: preferServer ? Source.server : Source.cache));
+      } catch (_) {
+        quizSnap = await _firestore.collection('quiz_items').get();
+      }
 
       final prefs = await SharedPreferences.getInstance();
-      final previousIds =
-          (prefs.getStringList(_trackedQuizKey) ?? const <String>[]).toSet();
+      final previousIds = (prefs.getStringList(_trackedQuizKey) ?? const <String>[])
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
 
       final allActive = <AdminSyncedItem>[];
       final currentIds = <String>{};
+      final currentLower = <String>{};
 
       for (final doc in quizSnap.docs) {
-        final item = AdminSyncedItem.fromMap(doc.data(), fallbackId: doc.id);
+        final docMap = _safeDocMap(doc.data());
+        if (docMap == null) continue;
+        final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
         if (item.id.isEmpty || item.isDeleted) continue;
         currentIds.add(item.id);
+        currentLower.add(item.id.trim().toLowerCase());
         allActive.add(item);
       }
 
+      final removedQuiz = previousIds.difference(currentLower);
+      lastRemovedQuizIds.value = removedQuiz;
       await prefs.setStringList(_trackedQuizKey, currentIds.toList());
       await _saveCachedItems(_cachedQuizJsonKey, allActive);
 
-      // Islamic content bhi best-effort refresh karo
       try {
-        final islamicSnap = await _firestore
-            .collection('islamic_content')
-            .get(GetOptions(source: preferServer ? Source.server : Source.cache));
+        QuerySnapshot islamicSnap;
+        try {
+          islamicSnap = await _firestore.collection('islamic_content').get(
+              GetOptions(source: preferServer ? Source.server : Source.cache));
+        } catch (_) {
+          islamicSnap = await _firestore.collection('islamic_content').get();
+        }
+        final prevIslamicIds =
+            (prefs.getStringList(_trackedIslamicKey) ?? const <String>[])
+                .map((e) => e.trim().toLowerCase())
+                .toSet();
         final islamicActive = <AdminSyncedItem>[];
         final islamicIds = <String>[];
+        final islamicIdSetLower = <String>{};
         for (final doc in islamicSnap.docs) {
-          final item = AdminSyncedItem.fromMap(doc.data(), fallbackId: doc.id);
+          final docMap = _safeDocMap(doc.data());
+          if (docMap == null) continue;
+          final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
           if (item.id.isEmpty || item.isDeleted) continue;
           islamicIds.add(item.id);
+          islamicIdSetLower.add(item.id.trim().toLowerCase());
           islamicActive.add(item);
         }
+        final removedIslamic = prevIslamicIds.difference(islamicIdSetLower);
+        lastRemovedIslamicIds.value = removedIslamic;
         await prefs.setStringList(_trackedIslamicKey, islamicIds);
         await _saveCachedItems(_cachedIslamicJsonKey, islamicActive);
       } catch (_) {}
@@ -317,16 +397,14 @@ class AdminContentScan {
       final nowIso = DateTime.now().toIso8601String();
       await prefs.setString(_lastSyncAtKey, nowIso);
 
-      final removedCount = previousIds.difference(currentIds).length;
       lastSyncStatus.value =
-          'Synced ${allActive.length} items (removed $removedCount)';
+          'Synced ${allActive.length} items (removed ${removedQuiz.length})';
       syncRevision.value++;
       return true;
     } catch (e) {
       debugPrint('AdminContentScan.forceSyncFromSettings offline/error: $e');
       final cached = await _loadCachedItems(_cachedQuizJsonKey);
-      lastSyncStatus.value =
-          'Offline cache active (${cached.length} items)';
+      lastSyncStatus.value = 'Offline cache active (${cached.length} items)';
       syncRevision.value++;
       return false;
     } finally {
@@ -334,7 +412,6 @@ class AdminContentScan {
     }
   }
 
-  /// Exported `app_config.json` ka JSON text import karke Firestore/cache mein apply karta hai.
   Future<int> importConfigJson(String rawJson) async {
     final decoded = jsonDecode(rawJson);
     final List<dynamic> rawList;
@@ -353,6 +430,7 @@ class AdminContentScan {
     int count = 0;
     final batch = _firestore.batch();
     final importedItems = <AdminSyncedItem>[];
+    final deletedIds = <String>{};
 
     for (final entry in rawList) {
       if (entry is! Map) continue;
@@ -363,6 +441,7 @@ class AdminContentScan {
       final docRef = _firestore.collection('quiz_items').doc(item.id);
       if (item.isDeleted) {
         batch.delete(docRef);
+        deletedIds.add(item.id.trim().toLowerCase());
       } else {
         batch.set(docRef, item.toMap(), SetOptions(merge: true));
         importedItems.add(item);
@@ -374,14 +453,24 @@ class AdminContentScan {
       try {
         await batch.commit();
       } catch (e) {
-        debugPrint('importConfigJson firestore commit failed (cached locally): $e');
+        debugPrint(
+            'importConfigJson firestore commit failed (cached locally): $e');
       }
-      final existing = await _loadCachedItems(_cachedQuizJsonKey);
+      if (deletedIds.isNotEmpty) {
+        lastRemovedQuizIds.value = {
+          ...lastRemovedQuizIds.value,
+          ...deletedIds,
+        };
+      }
+      final existing = (await _loadCachedItems(_cachedQuizJsonKey))
+          .where((e) => !deletedIds.contains(e.id.trim().toLowerCase()))
+          .toList();
       final merged = mergeWithBaseList<AdminSyncedItem>(
         baseItems: existing,
         adminItems: importedItems,
-        getId: (e) => e.id,
+        getId: (e) => e.id.trim().toLowerCase(),
         convertItem: (admin, _) => admin,
+        removedAdminIds: lastRemovedQuizIds.value,
       );
       await _saveCachedItems(_cachedQuizJsonKey, merged);
       syncRevision.value++;
@@ -399,24 +488,37 @@ class AdminContentScan {
   }) async {
     final normalizedAgeFilter =
         (ageGroup != null && ageGroup.trim().isNotEmpty)
-            ? AdminSyncedItem._normalizeAgeGroupFilter(ageGroup)
+            ? AdminSyncedItem.normalizeAgeGroupFilter(ageGroup)
             : null;
     final targetModule = AdminSyncedItem.normalizeModuleKey(moduleId);
 
     try {
-      final snap = await _firestore.collection('quiz_items').get();
+      QuerySnapshot snap;
+      try {
+        snap = await _firestore
+            .collection('quiz_items')
+            .get(const GetOptions(source: Source.server));
+      } catch (_) {
+        snap = await _firestore.collection('quiz_items').get();
+      }
       final prefs = await SharedPreferences.getInstance();
-      final previousIds =
-          (prefs.getStringList(_trackedQuizKey) ?? const <String>[]).toSet();
+      final previousIds = (prefs.getStringList(_trackedQuizKey) ?? const <String>[])
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
 
       final allActive = <AdminSyncedItem>[];
       final currentIds = <String>{};
+      final currentLower = <String>{};
       final items = <AdminSyncedItem>[];
 
       for (final doc in snap.docs) {
-        final item = AdminSyncedItem.fromMap(doc.data(), fallbackId: doc.id);
+        final docMap = _safeDocMap(doc.data());
+        if (docMap == null) continue;
+        final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
         if (item.id.isEmpty || item.isDeleted) continue;
         currentIds.add(item.id);
+        currentLower.add(item.id.trim().toLowerCase());
         allActive.add(item);
 
         if (_matchesQuizFilters(
@@ -435,21 +537,19 @@ class AdminContentScan {
       await prefs.setStringList(_trackedQuizKey, currentIds.toList());
       await _saveCachedItems(_cachedQuizJsonKey, allActive);
 
-      final removedIds = previousIds.difference(currentIds);
+      final removedIds = previousIds.difference(currentLower);
+      lastRemovedQuizIds.value = removedIds;
       if (removedIds.isNotEmpty) {
         debugPrint('AdminContentScan removed quiz items: $removedIds');
       }
 
-      debugPrint(
-        'AdminContentScan fetched ${items.length} items for module=$targetModule age=$normalizedAgeFilter (total docs=${snap.docs.length})',
-      );
-
       items.sort((a, b) => a.order.compareTo(b.order));
       return items;
     } catch (e) {
-      debugPrint('AdminContentScan.fetchFilteredQuizItems fallback to cache: $e');
+      debugPrint(
+          'AdminContentScan.fetchFilteredQuizItems fallback to cache: $e');
       final cached = await _loadCachedItems(_cachedQuizJsonKey);
-      final filtered = cached
+      return cached
           .where((item) => _matchesQuizFilters(
                 item,
                 moduleId: targetModule,
@@ -461,7 +561,6 @@ class AdminContentScan {
               ))
           .toList()
         ..sort((a, b) => a.order.compareTo(b.order));
-      return filtered;
     }
   }
 
@@ -473,21 +572,34 @@ class AdminContentScan {
     bool strictSubModule = false,
     bool strictItemType = false,
   }) {
-    final normalizedAgeFilter = (ageGroup != null && ageGroup.trim().isNotEmpty)
-        ? AdminSyncedItem._normalizeAgeGroupFilter(ageGroup)
-        : null;
+    final normalizedAgeFilter =
+        (ageGroup != null && ageGroup.trim().isNotEmpty)
+            ? AdminSyncedItem.normalizeAgeGroupFilter(ageGroup)
+            : null;
     final targetModule = AdminSyncedItem.normalizeModuleKey(moduleId);
 
-    return _firestore.collection('quiz_items').snapshots().asyncMap((snap) async {
+    return _firestore
+        .collection('quiz_items')
+        .snapshots()
+        .asyncMap((snap) async {
       final prefs = await SharedPreferences.getInstance();
+      final prevIds = (prefs.getStringList(_trackedQuizKey) ?? const <String>[])
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+
       final allActive = <AdminSyncedItem>[];
       final currentIds = <String>[];
+      final currentLower = <String>{};
       final items = <AdminSyncedItem>[];
 
       for (final doc in snap.docs) {
-        final item = AdminSyncedItem.fromMap(doc.data(), fallbackId: doc.id);
+        final docMap = _safeDocMap(doc.data());
+        if (docMap == null) continue;
+        final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
         if (item.id.isEmpty || item.isDeleted) continue;
         currentIds.add(item.id);
+        currentLower.add(item.id.trim().toLowerCase());
         allActive.add(item);
 
         if (_matchesQuizFilters(
@@ -503,8 +615,76 @@ class AdminContentScan {
         }
       }
 
+      lastRemovedQuizIds.value = prevIds.difference(currentLower);
       await prefs.setStringList(_trackedQuizKey, currentIds);
       await _saveCachedItems(_cachedQuizJsonKey, allActive);
+
+      items.sort((a, b) => a.order.compareTo(b.order));
+      return items;
+    });
+  }
+
+  bool _matchesIslamicFilters(
+    AdminSyncedItem item, {
+    String? normalizedAgeFilter,
+    String? category,
+  }) {
+    if (item.id.isEmpty || item.isDeleted) return false;
+    if (normalizedAgeFilter != null && item.ageGroup != normalizedAgeFilter) {
+      return false;
+    }
+    if (category != null &&
+        category.trim().isNotEmpty &&
+        item.category.toLowerCase() != category.trim().toLowerCase()) {
+      return false;
+    }
+    return true;
+  }
+
+  Stream<List<AdminSyncedItem>> streamIslamicItems({
+    String? ageGroup,
+    String? category,
+  }) {
+    final normalizedAgeFilter =
+        (ageGroup != null && ageGroup.trim().isNotEmpty)
+            ? AdminSyncedItem.normalizeAgeGroupFilter(ageGroup)
+            : null;
+
+    return _firestore
+        .collection('islamic_content')
+        .snapshots()
+        .asyncMap((snap) async {
+      final prefs = await SharedPreferences.getInstance();
+      final prevIds = (prefs.getStringList(_trackedIslamicKey) ?? const <String>[])
+          .map((e) => e.trim().toLowerCase())
+          .toSet();
+
+      final allActive = <AdminSyncedItem>[];
+      final currentIds = <String>[];
+      final currentLower = <String>{};
+      final items = <AdminSyncedItem>[];
+
+      for (final doc in snap.docs) {
+        final docMap = _safeDocMap(doc.data());
+        if (docMap == null) continue;
+        final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
+        if (item.id.isEmpty || item.isDeleted) continue;
+        currentIds.add(item.id);
+        currentLower.add(item.id.trim().toLowerCase());
+        allActive.add(item);
+
+        if (_matchesIslamicFilters(
+          item,
+          normalizedAgeFilter: normalizedAgeFilter,
+          category: category,
+        )) {
+          items.add(item);
+        }
+      }
+
+      lastRemovedIslamicIds.value = prevIds.difference(currentLower);
+      await prefs.setStringList(_trackedIslamicKey, currentIds);
+      await _saveCachedItems(_cachedIslamicJsonKey, allActive);
 
       items.sort((a, b) => a.order.compareTo(b.order));
       return items;
@@ -515,34 +695,49 @@ class AdminContentScan {
     String? ageGroup,
     String? category,
   }) async {
-    final normalizedAgeFilter = (ageGroup != null && ageGroup.trim().isNotEmpty)
-        ? AdminSyncedItem._normalizeAgeGroupFilter(ageGroup)
-        : null;
+    final normalizedAgeFilter =
+        (ageGroup != null && ageGroup.trim().isNotEmpty)
+            ? AdminSyncedItem.normalizeAgeGroupFilter(ageGroup)
+            : null;
 
     try {
-      final snap = await _firestore.collection('islamic_content').get();
+      QuerySnapshot snap;
+      try {
+        snap = await _firestore
+            .collection('islamic_content')
+            .get(const GetOptions(source: Source.server));
+      } catch (_) {
+        snap = await _firestore.collection('islamic_content').get();
+      }
       final prefs = await SharedPreferences.getInstance();
+      final prevIds = (prefs.getStringList(_trackedIslamicKey) ?? const <String>[])
+          .map((e) => e.trim().toLowerCase())
+          .toSet();
+
       final allActive = <AdminSyncedItem>[];
       final currentIds = <String>[];
+      final currentLower = <String>{};
       final items = <AdminSyncedItem>[];
 
       for (final doc in snap.docs) {
-        final item = AdminSyncedItem.fromMap(doc.data(), fallbackId: doc.id);
+        final docMap = _safeDocMap(doc.data());
+        if (docMap == null) continue;
+        final item = AdminSyncedItem.fromMap(docMap, fallbackId: doc.id);
         if (item.id.isEmpty || item.isDeleted) continue;
         currentIds.add(item.id);
+        currentLower.add(item.id.trim().toLowerCase());
         allActive.add(item);
 
-        if (normalizedAgeFilter != null && item.ageGroup != normalizedAgeFilter) {
-          continue;
+        if (_matchesIslamicFilters(
+          item,
+          normalizedAgeFilter: normalizedAgeFilter,
+          category: category,
+        )) {
+          items.add(item);
         }
-        if (category != null &&
-            category.isNotEmpty &&
-            item.category.toLowerCase() != category.trim().toLowerCase()) {
-          continue;
-        }
-        items.add(item);
       }
 
+      lastRemovedIslamicIds.value = prevIds.difference(currentLower);
       await prefs.setStringList(_trackedIslamicKey, currentIds);
       await _saveCachedItems(_cachedIslamicJsonKey, allActive);
 
@@ -551,19 +746,14 @@ class AdminContentScan {
     } catch (e) {
       debugPrint('AdminContentScan.fetchIslamicItems fallback to cache: $e');
       final cached = await _loadCachedItems(_cachedIslamicJsonKey);
-      final filtered = cached.where((item) {
-        if (normalizedAgeFilter != null && item.ageGroup != normalizedAgeFilter) {
-          return false;
-        }
-        if (category != null &&
-            category.isNotEmpty &&
-            item.category.toLowerCase() != category.trim().toLowerCase()) {
-          return false;
-        }
-        return true;
-      }).toList()
+      return cached
+          .where((item) => _matchesIslamicFilters(
+                item,
+                normalizedAgeFilter: normalizedAgeFilter,
+                category: category,
+              ))
+          .toList()
         ..sort((a, b) => a.order.compareTo(b.order));
-      return filtered;
     }
   }
 
@@ -572,16 +762,31 @@ class AdminContentScan {
     required List<AdminSyncedItem> adminItems,
     required String Function(T item) getId,
     required T Function(AdminSyncedItem adminItem, T? existingMatch) convertItem,
+    String Function(AdminSyncedItem adminItem)? getMatchKey,
+    Set<String>? removedAdminIds,
   }) {
-    final result = List<T>.from(baseItems);
-    final indexById = <String, int>{};
-    for (var i = 0; i < result.length; i++) {
-      indexById[getId(result[i]).trim()] = i;
+    final removedSet = (removedAdminIds ?? lastRemovedIslamicIds.value)
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+
+    final result = <T>[];
+    final indexByKey = <String, int>{};
+    for (final base in baseItems) {
+      final k = getId(base).trim().toLowerCase();
+      if (k.isNotEmpty && removedSet.contains(k)) {
+        continue; // Sirf woh deleted admin item hato, baqi base items safe rahein
+      }
+      indexByKey[k] = result.length;
+      result.add(base);
     }
 
     for (final adminItem in adminItems) {
       if (adminItem.isDeleted) continue;
-      final existingIdx = indexById[adminItem.id.trim()];
+      final candidateKey = (getMatchKey?.call(adminItem) ?? adminItem.id)
+          .trim()
+          .toLowerCase();
+      final existingIdx = indexByKey[candidateKey];
       if (existingIdx != null && existingIdx >= 0) {
         result[existingIdx] = convertItem(adminItem, result[existingIdx]);
       } else {

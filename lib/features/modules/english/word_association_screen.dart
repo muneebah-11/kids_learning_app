@@ -54,6 +54,46 @@ String _normalizeWordAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlay
   return fallbackIsPlayGroup ? '3-4' : '4-5';
 }
 
+String _resolveEmojiForWord(String word, {String fallback = '✨'}) {
+  final w = word.trim().toLowerCase();
+  if (w.isEmpty) return fallback;
+
+  const Map<String, String> exactMap = {
+    'apple': '🍎', 'ant': '🐜', 'airplane': '✈️', 'alligator': '🐊', 'astronaut': '🧑‍🚀', 'camel': '🐪',
+    'ball': '⚽', 'butterfly': '🦋', 'bear': '🐻', 'banana': '🍌', 'boat': '⛵', 'bag': '🎒',
+    'cat': '🐱', 'car': '🚗', 'cake': '🎂', 'cup': '☕', 'cow': '🐮',
+    'duck': '🦆', 'dog': '🐶', 'drum': '🥁', 'door': '🚪', 'dolphin': '🐬',
+    'elephant': '🐘', 'egg': '🥚', 'engine': '🚂', 'eye': '👁️', 'eagle': '🦅',
+    'fish': '🐟', 'fan': '🌀', 'frog': '🐸', 'fox': '🦊', 'feather': '🪶',
+    'grapes': '🍇', 'goat': '🐐', 'girl': '👧', 'gift': '🎁', 'guitar': '🎸',
+    'hat': '🎩', 'house': '🏠', 'horse': '🐴', 'hand': '✋', 'heart': '❤️',
+    'ice cream': '🍦', 'igloo': '🧊', 'ink': '✒️', 'iguana': '🦎', 'insect': '🐛',
+    'jug': '🫖', 'jam': '🍓', 'jelly': '🍮', 'jet': '✈️', 'jacket': '🧥',
+    'kite': '🪁', 'kangaroo': '🦘', 'key': '🔑', 'king': '👑', 'koala': '🐨',
+    'lion': '🦁', 'leaf': '🍃', 'lamp': '🏮', 'lemon': '🍋', 'lock': '🔒',
+    'monkey': '🐵', 'moon': '🌙', 'milk': '🥛', 'mouse': '🐭', 'mug': '☕',
+    'nest': '🪹', 'nut': '🥜', 'net': '🥅', 'nurse': '👩‍⚕️', 'nail': '💅',
+    'owl': '🦉', 'orange': '🍊', 'octopus': '🐙', 'ox': '🐂', 'ostrich': '🐦',
+    'penguin': '🐧', 'pen': '🖊️', 'pig': '🐷', 'panda': '🐼', 'pencil': '✏️',
+    'queen': '👑', 'quilt': '🛌', 'quail': '🐦', 'quiet': '🤫', 'quarter': '🪙',
+    'rabbit': '🐰', 'ring': '💍', 'rocket': '🚀', 'rose': '🌹', 'rain': '🌧️',
+    'sun': '☀️', 'star': '⭐', 'snake': '🐍', 'sock': '🧦', 'soap': '🧼',
+    'tiger': '🐯', 'tree': '🌳', 'top': '🪀', 'tent': '⛺', 'train': '🚂',
+    'umbrella': '☂️', 'uncle': '👨‍💼', 'up': '⬆️', 'urn': '🏺', 'unicorn': '🦄',
+    'violin': '🎻', 'van': '🚐', 'vase': '🏺', 'volcano': '🌋', 'vest': '🎽',
+    'watch': '⌚', 'watermelon': '🍉', 'wind': '💨', 'whale': '🐋', 'window': '🪟',
+    'xylophone': '🛜', 'x-ray': '🦴', 'box': '📦', 'six': '6️⃣',
+    'yo-yo': '🪀', 'yak': '🐂', 'yellow': '🟡', 'yarn': '🧶', 'yogurt': '🥛',
+    'zebra': '🦓', 'zip': '🤐', 'zoo': '🦁', 'zero': '0️⃣', 'zucchini': '🥒',
+  };
+
+  if (exactMap.containsKey(w)) return exactMap[w]!;
+  for (final entry in exactMap.entries) {
+    if (w.contains(entry.key)) return entry.value;
+  }
+  return fallback;
+}
+
 class WordAssociationScreen extends StatefulWidget {
   final int childId;
   final String childName;
@@ -352,8 +392,42 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
       isPlayGroup = false;
     }
     wordAssocList = List<WordAssociationModel>.from(_baseWordAssocList);
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _initTts();
     _syncAdminWordItems();
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted) return;
+    _syncAdminWordItems();
+  }
+
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
+    flutterTts.stop();
+    super.dispose();
+  }
+
+  String _extractLetter(AdminSyncedItem item, WordAssociationModel? existing) {
+    final ans = item.correctAnswer.trim();
+    if (ans.isNotEmpty && RegExp(r'^[a-zA-Z]$').hasMatch(ans)) {
+      return ans.toUpperCase();
+    }
+    final q = item.questionEn.trim();
+    final match = RegExp(r'\b([a-zA-Z])\s+(?:is\s+for|for)\b', caseSensitive: false).firstMatch(q);
+    if (match != null) {
+      return match.group(1)!.toUpperCase();
+    }
+    final id = item.id.trim().toLowerCase();
+    final idMatch = RegExp(r'(?:word_assoc_|letter_|eng_abc_)(?:pg_|kg_)?([a-z])(?:_|$)').firstMatch(id);
+    if (idMatch != null) {
+      return idMatch.group(1)!.toUpperCase();
+    }
+    if (existing != null && existing.letter.isNotEmpty) {
+      return existing.letter.toUpperCase();
+    }
+    return q.isNotEmpty ? q.substring(0, 1).toUpperCase() : 'A';
   }
 
   Future<void> _syncAdminWordItems() async {
@@ -363,57 +437,97 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
       ageGroup: expectedAgeGroup,
       subModule: 'word_association',
       itemType: 'lesson',
+      strictSubModule: false,
+      strictItemType: false,
     );
     if (!mounted) return;
 
     final adminItems = rawItems.where((item) {
-      final itemType = (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
-      if (itemType != 'lesson') return false;
-      try {
-        final itemAge = _normalizeWordAgeGroup(
-          (item as dynamic).ageGroup,
-          fallbackIsPlayGroup: isPlayGroup,
-        );
-        return itemAge == expectedAgeGroup;
-      } catch (_) {
-        return true;
+      if (item.isDeleted) return false;
+      final sub = item.subModule.trim().toLowerCase();
+      if (sub.isNotEmpty &&
+          sub != 'word_association' &&
+          sub != 'word_assoc' &&
+          sub != 'vocabulary') {
+        return false;
       }
+      final itemAge = _normalizeWordAgeGroup(
+        item.ageGroup,
+        fallbackIsPlayGroup: isPlayGroup,
+      );
+      return itemAge == expectedAgeGroup;
     }).toList();
 
     final merged = AdminContentScan.instance.mergeWithBaseList<WordAssociationModel>(
       baseItems: _baseWordAssocList,
       adminItems: adminItems,
       getId: (item) => item.letter.toUpperCase(),
+      getMatchKey: (adminItem) => _extractLetter(adminItem, null),
       convertItem: (adminItem, existing) {
-        final rawWord = adminItem.questionEn.isNotEmpty
-            ? adminItem.questionEn
-            : (adminItem.correctAnswer.isNotEmpty ? adminItem.correctAnswer : (existing?.mainWord ?? 'Word'));
-        final letter = adminItem.id.trim().isNotEmpty
-            ? adminItem.id.trim().substring(0, 1).toUpperCase()
-            : (existing?.letter ?? 'A');
+        final letter = _extractLetter(adminItem, existing);
+        final rawText = adminItem.questionEn.trim();
+        final isSingleLetterAnswer =
+            RegExp(r'^[a-zA-Z]$').hasMatch(adminItem.correctAnswer.trim());
+        final candidateWord = (!isSingleLetterAnswer && adminItem.correctAnswer.trim().isNotEmpty)
+            ? adminItem.correctAnswer.trim()
+            : (rawText.isNotEmpty ? rawText : (existing?.mainWord ?? 'Word'));
+        final cleanMainWord = candidateWord
+            .replaceFirst(RegExp(r'^[a-zA-Z]\s+(?:is\s+for|for)\s+', caseSensitive: false), '')
+            .trim();
+        final finalWord = cleanMainWord.isNotEmpty ? cleanMainWord : (existing?.mainWord ?? 'Word');
+
+        final resolvedEmoji = _resolveEmojiForWord(
+          finalWord,
+          fallback: existing?.emoji ?? '✨',
+        );
+
+        const palette = ['0xFFE0F7FA', '0xFFFFCDD2', '0xFFFFF3CD', '0xFFE1BEE7'];
         final extraFromOptions = adminItem.options
-            .map((opt) => <String, String>{
-                  'word': opt,
-                  'phonics': opt.split('').join(' • '),
-                  'emoji': existing?.emoji ?? '✨',
-                  'color': '0xFFFFF3CD',
-                })
+            .where((opt) => opt.trim().isNotEmpty)
+            .toList()
+            .asMap()
+            .entries
+            .map((entry) {
+              final opt = entry.value.trim();
+              return <String, String>{
+                'word': opt,
+                'phonics': opt.split('').join(' • '),
+                'emoji': _resolveEmojiForWord(opt, fallback: '✨'),
+                'color': palette[entry.key % palette.length],
+              };
+            })
             .toList();
+
+        final existingExtras = existing?.extraWords ?? const [];
+        final combinedExtras = [];
+        final seenWords = <String>{};
+        for (final ex in [...extraFromOptions, ...existingExtras]) {
+          final key = (ex['word'] ?? '').trim().toLowerCase();
+          if (key.isEmpty || seenWords.contains(key)) continue;
+          seenWords.add(key);
+          combinedExtras.add({
+            'word': ex['word'] ?? 'Word',
+            'phonics': ex['phonics'] ?? (ex['word'] ?? '').split('').join(' • '),
+            'emoji': ex['emoji'] ?? _resolveEmojiForWord(ex['word'] ?? '', fallback: '✨'),
+            'color': ex['color'] ?? '0xFFFFF3CD',
+          });
+        }
 
         return WordAssociationModel(
           letter: letter,
-          emoji: existing?.emoji ?? '✨',
-          mainWord: rawWord,
-          phonicsIPA: existing?.phonicsIPA ?? '/wɜːrd/',
+          emoji: resolvedEmoji,
+          mainWord: finalWord,
+          phonicsIPA: existing?.phonicsIPA ?? '/${finalWord.toLowerCase()}/',
           wordType: existing?.wordType ?? 'Noun',
-          imagePath: existing?.imagePath ?? 'assets/images/apple.png',
-          extraWords: extraFromOptions.isNotEmpty
-              ? extraFromOptions
-              : (existing?.extraWords ?? const []),
+          imagePath: adminItem.imagePath.trim().isNotEmpty
+              ? adminItem.imagePath.trim()
+              : (existing?.imagePath ?? 'assets/images/apple.png'),
+          extraWords: combinedExtras.isNotEmpty ? combinedExtras : existingExtras,
         );
       },
     );
 
+    if (!mounted) return;
     setState(() {
       wordAssocList = merged;
       if (selectedIndex >= wordAssocList.length) {
@@ -459,6 +573,7 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
       await flutterTts.setVolume(1.0);
       await flutterTts.speak(text);
 
+      if (!mounted) return;
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -694,13 +809,17 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                           ),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(16),
-                            child: Image.asset(
-                              currentItem.imagePath,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Center(
-                                child: Text(currentItem.emoji, style: const TextStyle(fontSize: 72)),
-                              ),
-                            ),
+                            child: currentItem.imagePath.startsWith('assets/')
+                                ? Image.asset(
+                                    currentItem.imagePath,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (context, error, stackTrace) => Center(
+                                      child: Text(currentItem.emoji, style: const TextStyle(fontSize: 72)),
+                                    ),
+                                  )
+                                : Center(
+                                    child: Text(currentItem.emoji, style: const TextStyle(fontSize: 72)),
+                                  ),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -801,7 +920,10 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                     itemCount: currentItem.extraWords.length,
                     itemBuilder: (context, index) {
                       final ex = currentItem.extraWords[index];
-                      final cardColor = Color(int.parse(ex['color'] ?? '0xFFFFF3CD'));
+                      final cardColor = Color(int.tryParse(ex['color'] ?? '0xFFFFF3CD') ?? 0xFFFFF3CD);
+                      final wordText = ex['word'] ?? 'Word';
+                      final emojiText = ex['emoji'] ?? _resolveEmojiForWord(wordText, fallback: '✨');
+                      final phonicsText = ex['phonics'] ?? wordText.split('').join(' • ');
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -821,17 +943,17 @@ class _WordAssociationScreenState extends State<WordAssociationScreen> {
                                   child: const Text('Phonics', style: TextStyle(fontFamily: 'Rubik', fontSize: 8, fontWeight: FontWeight.bold, color: Color(0xFF00210D))),
                                 ),
                                 InkWell(
-                                  onTap: () => _speakText(ex['word']!),
+                                  onTap: () => _speakText(wordText),
                                   child: const Icon(Icons.volume_up, size: 18, color: Color(0xFF006689)),
                                 ),
                               ],
                             ),
                             const Spacer(),
-                            Text(ex['emoji']!, style: const TextStyle(fontSize: 42)),
+                            Text(emojiText, style: const TextStyle(fontSize: 42)),
                             const Spacer(),
-                            Text(ex['word']!, style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                            Text(wordText, style: const TextStyle(fontFamily: 'Rubik', fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
                             const SizedBox(height: 2),
-                            Text(ex['phonics']!, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, color: Color(0xFF6E7980))),
+                            Text(phonicsText, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 11, color: Color(0xFF6E7980))),
                           ],
                         ),
                       );

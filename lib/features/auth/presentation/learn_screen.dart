@@ -375,7 +375,7 @@ class _LearnScreenState extends State<LearnScreen> {
                     subtitle: 'Rainbow Palette',
                     imagePath: 'assets/images/shapes_mod.jpg',
                     iconColor: const Color(0xFFBA1A1A),
-                    onTap: () => _openModule(const ShapesAndColorsScreen()),
+                   onTap: () => _openModule(ShapesAndColorsScreen()),
                   ),
 
                   // 6. Islamic Learning

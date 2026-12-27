@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../../../../services/admin_content_sync.dart';
@@ -14,139 +15,139 @@ class UrduKahaniyanScreen extends StatefulWidget {
 
 class _UrduKahaniyanScreenState extends State<UrduKahaniyanScreen> {
   final List _adminStories = [];
+  StreamSubscription<List<AdminSyncedItem>>? _quizStreamSub;
 
   @override
   void initState() {
     super.initState();
     _loadAdminStories();
+    _bindLiveAdminSync();
+  }
+
+  void _bindLiveAdminSync() {
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
+    try {
+      _quizStreamSub = AdminContentScan.instance
+          .streamFilteredQuizItems(moduleId: 'moral_stories')
+          .listen(
+        (items) {
+          if (mounted) _applySyncedItems(items);
+        },
+        onError: (e) => debugPrint('UrduKahaniyan stream error: $e'),
+      );
+    } catch (_) {}
+  }
+
+  void _onSyncRevisionChanged() {
+    if (mounted) _loadAdminStories();
+  }
+
+  String _normalizeImage(String raw) {
+    final val = raw.trim().replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) return 'assets/images/sparrow_morning.png';
+    if (val.startsWith('http://') || val.startsWith('https://')) return val;
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  void _applySyncedItems(List<dynamic> rawItems) {
+    final removedIds = AdminContentScan.instance.lastRemovedQuizIds.value
+        .map((e) => e.trim().toLowerCase())
+        .toSet();
+    final parsed = [];
+    final seenIds = <String>{};
+
+    for (final item in rawItems) {
+      if (item == null) continue;
+
+      if (item is AdminSyncedItem) {
+        if (item.isDeleted || item.id.isEmpty) continue;
+        final idKey = item.id.trim().toLowerCase();
+        if (removedIds.contains(idKey) || !seenIds.add(idKey)) continue;
+
+       final sub = item.subModule.trim().toLowerCase();
+        final isUrduStory = sub == 'urdu_stories' || sub == 'urdu_kahaniyan';
+        if (!isUrduStory || idKey.startsWith('eng_')) continue;
+
+        final title = item.titleUr.isNotEmpty
+            ? item.titleUr
+            : (item.questionUr.isNotEmpty
+                ? item.questionUr
+                : (item.titleEn.isNotEmpty ? item.titleEn : 'نئی کہانی'));
+        final bodyUr = item.questionUr.isNotEmpty
+            ? item.questionUr
+            : item.correctAnswer;
+        final bodyEn =
+            item.questionEn.isNotEmpty ? item.questionEn : item.titleEn;
+        final subtitle = item.ageGroup.isNotEmpty
+            ? 'عمر ${item.ageGroup} • ایڈمن کہانی ✨'
+            : 'ایڈمن کہانی ✨';
+
+        parsed.add({
+          'id': item.id,
+          'title': title,
+          'subtitle': subtitle,
+          'description': bodyUr.isNotEmpty ? bodyUr : bodyEn,
+          'bodyUr': bodyUr.isNotEmpty ? bodyUr : title,
+          'bodyEn': bodyEn,
+          'coverImage': _normalizeImage(item.imagePath),
+        });
+      } else if (item is Map<String, dynamic>) {
+        final idKey = (item['id'] ?? '').toString().trim().toLowerCase();
+        if (idKey.isNotEmpty && removedIds.contains(idKey)) continue;
+        if (idKey.isNotEmpty && !seenIds.add(idKey)) continue;
+        parsed.add({
+          ...item,
+          'coverImage': _normalizeImage(
+            (item['coverImage'] ?? item['imagePath'] ?? '').toString(),
+          ),
+        });
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _adminStories
+        ..clear()
+        ..addAll(parsed);
+    });
   }
 
   Future<void> _loadAdminStories() async {
     try {
-      final dynamic syncService = AdminContentScan.instance;
-      List<dynamic> rawItems = [];
+      final pgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'moral_stories',
+        ageGroup: '3-4',
+        subModule: 'urdu_stories',
+      );
+      final kgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'moral_stories',
+        ageGroup: '4-5',
+        subModule: 'urdu_stories',
+      );
 
-      try {
-        rawItems = await syncService.fetchFilteredQuizItems(
+      final combined = <AdminSyncedItem>[...pgItems, ...kgItems];
+      if (combined.isEmpty) {
+        final fallback = await AdminContentScan.instance.fetchFilteredQuizItems(
           moduleId: 'moral_stories',
-          ageGroup: '3-4',
           subModule: 'urdu_stories',
         );
-      } catch (_) {}
-
-      final parsed = [];
-      for (final item in rawItems) {
-        if (item is Map<String, dynamic>) {
-          parsed.add(item);
-        } else if (item != null) {
-          final d = item as dynamic;
-          parsed.add({
-            'title': (d.questionUr ?? d.title ?? 'نئی کہانی').toString(),
-            'subtitle': (d.subtitle ?? 'ایڈمن کہانی ✨').toString(),
-            'description': (d.bodyUr ?? d.explanation ?? '').toString(),
-            'bodyUr': (d.bodyUr ?? d.questionUr ?? '').toString(),
-            'bodyEn': (d.bodyEn ?? d.questionEn ?? '').toString(),
-            'coverImage': (d.imageUrl ??
-                    d.coverImage ??
-                    'assets/images/sparrow_morning.png')
-                .toString(),
-          });
-        }
+        combined.addAll(fallback);
       }
 
-      if (!mounted) return;
-      setState(() {
-        _adminStories
-          ..clear()
-          ..addAll(parsed);
-      });
+      _applySyncedItems(combined);
     } catch (e) {
       debugPrint('UrduKahaniyan admin sync error: $e');
     }
   }
 
-  Future<void> _openAddStoryDialog() async {
-    final titleCtrl = TextEditingController();
-    final subtitleCtrl = TextEditingController(text: 'نئی کہانی ✨');
-    final urCtrl = TextEditingController();
-    final enCtrl = TextEditingController();
-    final imgCtrl =
-        TextEditingController(text: 'assets/images/sparrow_morning.png');
-
-    final added = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text(
-            'نئی اردو کہانی شامل کریں',
-            style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(labelText: 'عنوان'),
-                ),
-                TextField(
-                  controller: subtitleCtrl,
-                  decoration: const InputDecoration(labelText: 'ذیلی عنوان'),
-                ),
-                TextField(
-                  controller: urCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'اردو کہانی'),
-                ),
-                TextField(
-                  controller: enCtrl,
-                  maxLines: 2,
-                  decoration:
-                      const InputDecoration(labelText: 'English (اختیاری)'),
-                ),
-                TextField(
-                  controller: imgCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'تصویر (asset path یا URL)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('منسوخ'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (titleCtrl.text.trim().isEmpty) return;
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('شامل کریں'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (added == true && mounted) {
-      setState(() {
-        _adminStories.insert(0, {
-          'title': titleCtrl.text.trim(),
-          'subtitle': subtitleCtrl.text.trim().isEmpty
-              ? 'نئی کہانی ✨'
-              : subtitleCtrl.text.trim(),
-          'description': urCtrl.text.trim(),
-          'bodyUr': urCtrl.text.trim(),
-          'bodyEn': enCtrl.text.trim(),
-          'coverImage': imgCtrl.text.trim().isEmpty
-              ? 'assets/images/sparrow_morning.png'
-              : imgCtrl.text.trim(),
-        });
-      });
-    }
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision
+        .removeListener(_onSyncRevisionChanged);
+    _quizStreamSub?.cancel();
+    super.dispose();
   }
 
   void _showToast(String storyTitle) {
@@ -260,22 +261,14 @@ class _UrduKahaniyanScreenState extends State<UrduKahaniyanScreen> {
                               ),
                             ],
                           ),
-                          InkWell(
-                            onTap: _openAddStoryDialog,
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF006D39),
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.add,
-                                color: Colors.white,
-                                size: 20,
-                              ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF0EEE8),
+                              borderRadius: BorderRadius.circular(14),
                             ),
+                           
                           ),
                         ],
                       ),
@@ -548,9 +541,19 @@ class _UrduKahaniyanScreenState extends State<UrduKahaniyanScreen> {
             child: SizedBox(
               height: 180,
               width: double.infinity,
-              child: imagePath.startsWith('assets/')
-                  ? Image.asset(imagePath, fit: BoxFit.cover)
-                  : Image.network(
+              child: imagePath.startsWith('http')
+                  ? Image.network(
+                      imagePath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: const Color(0xFFC2E8FF),
+                        child: const Center(
+                          child: Icon(Icons.image,
+                              size: 40, color: Color(0xFF006689)),
+                        ),
+                      ),
+                    )
+                  : Image.asset(
                       imagePath,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
@@ -704,7 +707,7 @@ class _UrduKahaniyanScreenState extends State<UrduKahaniyanScreen> {
 }
 
 // ==========================================
-// ADMIN / CUSTOM URDU STORY READER
+// ADMIN / CUSTOM URDU STORY READER (3 PAGES)
 // ==========================================
 class AdminUrduStoryReaderScreen extends StatefulWidget {
   final Map<String, dynamic> story;
@@ -719,13 +722,42 @@ class AdminUrduStoryReaderScreen extends StatefulWidget {
 class _AdminUrduStoryReaderScreenState
     extends State<AdminUrduStoryReaderScreen> {
   final FlutterTts flutterTts = FlutterTts();
+  int currentPageIndex = 0;
   bool isPlaying = false;
+  String? toastMessage;
+  bool showToastFlag = false;
 
   String get _title => (widget.story['title'] ?? 'کہانی').toString();
-  String get _coverImage => (widget.story['coverImage'] ?? '').toString();
+  String get _coverImage => (widget.story['coverImage'] ??
+          'assets/images/sparrow_morning.png')
+      .toString();
   String get _bodyUr =>
       (widget.story['bodyUr'] ?? widget.story['description'] ?? '').toString();
   String get _bodyEn => (widget.story['bodyEn'] ?? '').toString();
+
+  List<String> _splitIntoPages(String text, int count) {
+    final clean = text.trim();
+    if (clean.isEmpty) {
+      return List.generate(count, (i) => 'منظر ${i + 1} • $_title');
+    }
+    final parts = clean
+        .split(RegExp(r'(?<=[۔!?।.])\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (parts.length <= 1) {
+      return [
+        clean,
+        'آئیے $_title کا پیغام یاد رکھیں اور دوسروں کے ساتھ محبت بانٹیں۔',
+        'شاباش! آپ نے $_title مکمل پڑھ لی۔',
+      ];
+    }
+    final pages = List.generate(count, (_) => <String>[]);
+    for (int i = 0; i < parts.length; i++) {
+      pages[i % count].add(parts[i]);
+    }
+    return pages.map((p) => p.isEmpty ? clean : p.join(' ')).toList();
+  }
 
   @override
   void initState() {
@@ -736,7 +768,17 @@ class _AdminUrduStoryReaderScreenState
     });
   }
 
-  Future<void> _toggleAudio() async {
+  void _triggerToast(String msg) {
+    setState(() {
+      toastMessage = msg;
+      showToastFlag = true;
+    });
+    Future.delayed(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => showToastFlag = false);
+    });
+  }
+
+  Future<void> _toggleAudio(String urText, String enText) async {
     if (isPlaying) {
       await flutterTts.stop();
       setState(() => isPlaying = false);
@@ -744,12 +786,12 @@ class _AdminUrduStoryReaderScreenState
     }
     setState(() => isPlaying = true);
     final langs = await flutterTts.getLanguages;
-    if (langs != null && langs.contains('ur-PK') && _bodyUr.isNotEmpty) {
+    if (langs != null && langs.contains('ur-PK') && urText.isNotEmpty) {
       await flutterTts.setLanguage('ur-PK');
-      await flutterTts.speak(_bodyUr);
+      await flutterTts.speak(urText);
     } else {
       await flutterTts.setLanguage('en-US');
-      await flutterTts.speak(_bodyEn.isNotEmpty ? _bodyEn : _bodyUr);
+      await flutterTts.speak(enText.isNotEmpty ? enText : urText);
     }
   }
 
@@ -761,6 +803,13 @@ class _AdminUrduStoryReaderScreenState
 
   @override
   Widget build(BuildContext context) {
+    final pagesUr = _splitIntoPages(_bodyUr, 3);
+    final pagesEn =
+        _bodyEn.trim().isEmpty ? const <String>[] : _splitIntoPages(_bodyEn, 3);
+    final idx = currentPageIndex.clamp(0, pagesUr.length - 1);
+    final pageUr = pagesUr[idx];
+    final pageEn = idx < pagesEn.length ? pagesEn[idx] : '';
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -776,89 +825,212 @@ class _AdminUrduStoryReaderScreenState
             },
           ),
           title: Text(
-            _title,
+            '$_title • صفحہ ${idx + 1} از ${pagesUr.length}',
             style: const TextStyle(
               fontFamily: 'Rubik',
-              fontSize: 16,
+              fontSize: 15,
               fontWeight: FontWeight.bold,
               color: Color(0xFF1B1C19),
             ),
           ),
         ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_coverImage.isNotEmpty)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: _coverImage.startsWith('assets/')
-                      ? Image.asset(_coverImage, height: 220, fit: BoxFit.cover)
-                      : Image.network(
-                          _coverImage,
-                          height: 220,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
-                ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _bodyUr,
-                      style: const TextStyle(
-                        fontFamily: 'Rubik',
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        height: 1.6,
-                        color: Color(0xFF1B1C19),
-                      ),
+        body: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: _coverImage.startsWith('http')
+                        ? Image.network(
+                            _coverImage,
+                            height: 220,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              height: 220,
+                              color: const Color(0xFFC2E8FF),
+                              alignment: Alignment.center,
+                              child: const Text('📖 کہانی کا منظر'),
+                            ),
+                          )
+                        : Image.asset(
+                            _coverImage,
+                            height: 220,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              height: 220,
+                              color: const Color(0xFFC2E8FF),
+                              alignment: Alignment.center,
+                              child: const Text('📖 کہانی کا منظر'),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF73FDA3).withOpacity(0.3),
+                      borderRadius: BorderRadius.circular(18),
                     ),
-                    if (_bodyEn.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _bodyEn,
-                        textDirection: TextDirection.ltr,
-                        style: const TextStyle(
-                          fontFamily: 'Nunito Sans',
-                          fontSize: 14,
-                          color: Color(0xFF3E484F),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'صوتی مشق • کہانی سنیں اور دہرائیں',
+                          style: TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF006D39),
+                          ),
+                        ),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF006D39),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ),
+                          onPressed: () => _toggleAudio(pageUr, pageEn),
+                          icon: const Icon(Icons.volume_up, size: 16),
+                          label: const Text('سنیں'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          pageUr,
+                          style: const TextStyle(
+                            fontFamily: 'Rubik',
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            height: 1.6,
+                            color: Color(0xFF1B1C19),
+                          ),
+                        ),
+                        if (pageEn.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            pageEn,
+                            textDirection: TextDirection.ltr,
+                            style: const TextStyle(
+                              fontFamily: 'Nunito Sans',
+                              fontSize: 14,
+                              color: Color(0xFF3E484F),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF006D39),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: idx > 0
+                              ? () async {
+                                  await flutterTts.stop();
+                                  setState(() {
+                                    isPlaying = false;
+                                    currentPageIndex = idx - 1;
+                                  });
+                                }
+                              : null,
+                          child: const Text('پچھلا'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isPlaying
+                                ? Colors.redAccent
+                                : const Color(0xFFFFAA1D),
+                            foregroundColor: const Color(0xFF2A1800),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          onPressed: () => _toggleAudio(pageUr, pageEn),
+                          child: Text(
+                            isPlaying ? 'کہانی روکیں ⏸️' : 'کہانی سنیں 🎧',
+                            style: const TextStyle(
+                              fontFamily: 'Rubik',
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF006D39),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () async {
+                            await flutterTts.stop();
+                            if (idx < pagesUr.length - 1) {
+                              setState(() {
+                                isPlaying = false;
+                                currentPageIndex = idx + 1;
+                              });
+                            } else {
+                              _triggerToast('ماشاءاللہ! کہانی مکمل ہو گئی ✨');
+                              if (mounted) Navigator.maybePop(context);
+                            }
+                          },
+                          child: Text(idx == pagesUr.length - 1 ? 'ختم' : 'اگلا'),
                         ),
                       ),
                     ],
-                  ],
+                  ),
+                ],
+              ),
+            ),
+            if (showToastFlag && toastMessage != null)
+              Positioned(
+                top: 16,
+                left: 20,
+                right: 20,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF30312D),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      toastMessage!,
+                      style: const TextStyle(
+                          fontFamily: 'Rubik', color: Colors.white),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor:
-                      isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
-                  foregroundColor: const Color(0xFF2A1800),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                ),
-                onPressed: _toggleAudio,
-                child: Text(
-                  isPlaying ? 'کہانی روکیں ⏸️' : 'کہانی سنیں 🎧',
-                  style: const TextStyle(
-                    fontFamily: 'Rubik',
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -1271,8 +1443,15 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                 SizedBox(
                                   height: 220,
                                   width: double.infinity,
-                                  child: Image.asset(currentPage['imgPath'],
-                                      fit: BoxFit.cover),
+                                  child: Image.asset(
+                                    currentPage['imgPath'],
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      color: const Color(0xFFC2E8FF),
+                                      alignment: Alignment.center,
+                                      child: const Text('🦜 منظر'),
+                                    ),
+                                  ),
                                 ),
                                 Positioned(
                                   top: 10,
@@ -1503,6 +1682,7 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                             fontWeight: FontWeight.bold,
                                             color: Color(0xFF1B1C19),
                                             height: 1.6),
+                                        textAlign: TextAlign.right,
                                       ),
                                       const SizedBox(height: 8),
                                       Text(
@@ -1512,6 +1692,7 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                             fontSize: 13,
                                             fontStyle: FontStyle.italic,
                                             color: Color(0xFF6E7980)),
+                                        textAlign: TextAlign.left,
                                         textDirection: TextDirection.ltr,
                                       ),
                                     ],
@@ -1585,6 +1766,7 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                     foregroundColor: currentPageIndex < 2
                                         ? Colors.white
                                         : const Color(0xFF2A1800),
+                                    elevation: 3,
                                     shape: RoundedRectangleBorder(
                                         borderRadius:
                                             BorderRadius.circular(28)),
@@ -1592,12 +1774,24 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                         vertical: 14),
                                   ),
                                   onPressed: _nextPage,
-                                  child: Text(
-                                    currentPageIndex == 2 ? 'کوئز ⭐' : 'اگلا',
-                                    style: const TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                          currentPageIndex == 2
+                                              ? 'کوئز ⭐'
+                                              : 'اگلا',
+                                          style: const TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.bold)),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                          currentPageIndex == 2
+                                              ? Icons.celebration
+                                              : Icons.arrow_back,
+                                          size: 18),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -1641,6 +1835,7 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                     foregroundColor: currentPageIndex > 0
                                         ? Colors.white
                                         : const Color(0xFF6E7980),
+                                    elevation: currentPageIndex > 0 ? 3 : 1,
                                     shape: RoundedRectangleBorder(
                                         borderRadius:
                                             BorderRadius.circular(28)),
@@ -1649,12 +1844,17 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                   ),
                                   onPressed:
                                       currentPageIndex > 0 ? _prevPage : null,
-                                  child: const Text(
-                                    'پچھلا',
-                                    style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold),
+                                  child: const Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.arrow_forward, size: 18),
+                                      SizedBox(width: 4),
+                                      Text('پچھلا',
+                                          style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.bold)),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -1692,6 +1892,10 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                               decoration: BoxDecoration(
                                 color: const Color(0xFF30312D),
                                 borderRadius: BorderRadius.circular(20),
+                                boxShadow: const [
+                                  BoxShadow(
+                                      color: Colors.black26, blurRadius: 10)
+                                ],
                               ),
                               child: Text(
                                 toastMessage ?? '',
@@ -1723,12 +1927,17 @@ class _ChiriyaAurSonaScreenState extends State<ChiriyaAurSonaScreen> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text(
-                                    '🌟 شاباش! کوئز ٹائم',
-                                    style: TextStyle(
-                                        fontFamily: 'Rubik',
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold),
+                                  const Row(
+                                    children: [
+                                      Text('🌟', style: TextStyle(fontSize: 22)),
+                                      SizedBox(width: 8),
+                                      Text('شاباش! کوئز ٹائم',
+                                          style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF1B1C19))),
+                                    ],
                                   ),
                                   IconButton(
                                     icon: const Icon(Icons.close),
@@ -1914,8 +2123,18 @@ class _BhooraChuhaStoryScreenState extends State<BhooraChuhaStoryScreen> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
-                    child: Image.asset(page['imgPath'],
-                        height: 220, width: double.infinity, fit: BoxFit.cover),
+                    child: Image.asset(
+                      page['imgPath'],
+                      height: 220,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        height: 220,
+                        color: const Color(0xFFC2E8FF),
+                        alignment: Alignment.center,
+                        child: const Text('🐭 منظر'),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -2399,8 +2618,15 @@ class _NanhaHathiStoryScreenState extends State<NanhaHathiStoryScreen> {
                                 SizedBox(
                                   height: 220,
                                   width: double.infinity,
-                                  child: Image.asset(currentPage['imgPath'],
-                                      fit: BoxFit.cover),
+                                  child: Image.asset(
+                                    currentPage['imgPath'],
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      color: const Color(0xFFC2E8FF),
+                                      alignment: Alignment.center,
+                                      child: const Text('🐘 منظر'),
+                                    ),
+                                  ),
                                 ),
                                 Positioned(
                                   top: 10,
@@ -2893,7 +3119,8 @@ class _NanhaHathiStoryScreenState extends State<NanhaHathiStoryScreen> {
                                               fontWeight: FontWeight.bold,
                                               color: Color(0xFF845400))),
                                       SizedBox(height: 4),
-                                      Text('مل جل کر کھانے سے خوشیاں اور برکت بڑھتی ہے!',
+                                      Text(
+                                          'مل جل کر رہنے اور دوستوں کی مدد کرنے سے خوشیاں بڑھتی ہیں!',
                                           style: TextStyle(
                                               fontFamily: 'Rubik',
                                               fontSize: 13,

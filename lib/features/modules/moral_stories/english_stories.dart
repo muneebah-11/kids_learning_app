@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../../../../services/admin_content_sync.dart';
@@ -14,137 +15,138 @@ class EnglishStoriesScreen extends StatefulWidget {
 
 class _EnglishStoriesScreenState extends State<EnglishStoriesScreen> {
   final List _adminStories = [];
+  StreamSubscription<List<AdminSyncedItem>>? _quizStreamSub;
 
   @override
   void initState() {
     super.initState();
     _loadAdminStories();
+    _bindLiveAdminSync();
+  }
+
+  void _bindLiveAdminSync() {
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
+    try {
+      _quizStreamSub = AdminContentScan.instance
+          .streamFilteredQuizItems(moduleId: 'moral_stories')
+          .listen(
+        (items) {
+          if (mounted) _applySyncedItems(items);
+        },
+        onError: (e) => debugPrint('EnglishStories stream error: $e'),
+      );
+    } catch (_) {}
+  }
+
+  void _onSyncRevisionChanged() {
+    if (mounted) _loadAdminStories();
+  }
+
+  String _normalizeImage(String raw) {
+    final val = raw.trim().replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) return 'assets/images/crow_scene1.png';
+    if (val.startsWith('http://') || val.startsWith('https://')) return val;
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  void _applySyncedItems(List<dynamic> rawItems) {
+    final removedIds = AdminContentScan.instance.lastRemovedQuizIds.value;
+    final parsed = [];
+    final seenIds = <String>{};
+
+    for (final item in rawItems) {
+      if (item == null) continue;
+
+      if (item is AdminSyncedItem) {
+        if (item.isDeleted || item.id.isEmpty) continue;
+        if (removedIds.contains(item.id)) continue;
+
+        final sub = item.subModule.trim().toLowerCase();
+        if (sub.isNotEmpty && sub != 'english_stories' && sub != 'stories') {
+          continue;
+        }
+        if (!seenIds.add(item.id)) continue;
+
+        final title = item.titleEn.isNotEmpty
+            ? item.titleEn
+            : (item.questionEn.isNotEmpty ? item.questionEn : 'New Story');
+        final bodyEn = item.questionEn.isNotEmpty
+            ? item.questionEn
+            : item.correctAnswer;
+        final bodyUr =
+            item.questionUr.isNotEmpty ? item.questionUr : item.titleUr;
+        final subtitle = item.ageGroup.isNotEmpty
+            ? 'Age ${item.ageGroup} • Admin Story ✨'
+            : 'Admin Story ✨';
+
+        parsed.add({
+          'id': item.id,
+          'title': title,
+          'subtitle': subtitle,
+          'description': bodyEn.isNotEmpty ? bodyEn : item.correctAnswer,
+          'bodyEn': bodyEn.isNotEmpty ? bodyEn : title,
+          'bodyUr': bodyUr,
+          'coverImage': _normalizeImage(item.imagePath),
+        });
+      } else if (item is Map<String, dynamic>) {
+        final id = (item['id'] ?? '').toString().trim();
+        if (id.isNotEmpty && removedIds.contains(id)) continue;
+        if (id.isNotEmpty && !seenIds.add(id)) continue;
+        parsed.add({
+          ...item,
+          'coverImage': _normalizeImage(
+            (item['coverImage'] ?? item['imagePath'] ?? '').toString(),
+          ),
+        });
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _adminStories
+        ..clear()
+        ..addAll(parsed);
+    });
   }
 
   Future<void> _loadAdminStories() async {
     try {
-      final dynamic syncService = AdminContentScan.instance;
-      List<dynamic> rawItems = [];
+      final pgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'moral_stories',
+        ageGroup: '3-4',
+        subModule: 'english_stories',
+      );
+      final kgItems = await AdminContentScan.instance.fetchFilteredQuizItems(
+        moduleId: 'moral_stories',
+        ageGroup: '4-5',
+        subModule: 'english_stories',
+      );
 
-      try {
-        rawItems = await syncService.fetchFilteredQuizItems(
+      final combined = <AdminSyncedItem>[...pgItems, ...kgItems];
+      if (combined.isEmpty) {
+        final fallback = await AdminContentScan.instance.fetchFilteredQuizItems(
           moduleId: 'moral_stories',
-          ageGroup: '3-4',
-          subModule: 'english_stories',
         );
-      } catch (_) {}
-
-      final parsed = [];
-      for (final item in rawItems) {
-        if (item is Map<String, dynamic>) {
-          parsed.add(item);
-        } else if (item != null) {
-          final d = item as dynamic;
-          parsed.add({
-            'title': (d.questionEn ?? d.title ?? 'New Story').toString(),
-            'subtitle': (d.subModule ?? d.subtitle ?? 'Admin Story ✨').toString(),
-            'description':
-                (d.explanation ?? d.bodyEn ?? d.summary ?? '').toString(),
-            'bodyEn':
-                (d.bodyEn ?? d.explanation ?? d.questionEn ?? '').toString(),
-            'bodyUr': (d.bodyUr ?? d.questionUr ?? '').toString(),
-            'coverImage': (d.imageUrl ??
-                    d.coverImage ??
-                    'assets/images/crow_scene1.png')
-                .toString(),
-          });
-        }
+        combined.addAll(fallback);
       }
 
-      if (!mounted) return;
-      setState(() {
-        _adminStories
-          ..clear()
-          ..addAll(parsed);
-      });
+      _applySyncedItems(combined);
     } catch (e) {
       debugPrint('EnglishStories admin sync error: $e');
     }
   }
 
-  Future<void> _openAddStoryDialog() async {
-    final titleCtrl = TextEditingController();
-    final subtitleCtrl = TextEditingController(text: 'Custom Story ✨');
-    final enCtrl = TextEditingController();
-    final urCtrl = TextEditingController();
-    final imgCtrl = TextEditingController(text: 'assets/images/crow_scene1.png');
-
-    final added = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          'Add English Story',
-          style: TextStyle(fontFamily: 'Rubik', fontWeight: FontWeight.bold),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Title'),
-              ),
-              TextField(
-                controller: subtitleCtrl,
-                decoration: const InputDecoration(labelText: 'Subtitle'),
-              ),
-              TextField(
-                controller: enCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'English Story'),
-              ),
-              TextField(
-                controller: urCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Urdu (Optional)'),
-              ),
-              TextField(
-                controller: imgCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Image (asset path or URL)',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (titleCtrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-
-    if (added == true && mounted) {
-      setState(() {
-        _adminStories.insert(0, {
-          'title': titleCtrl.text.trim(),
-          'subtitle': subtitleCtrl.text.trim().isEmpty
-              ? 'Custom Story ✨'
-              : subtitleCtrl.text.trim(),
-          'description': enCtrl.text.trim(),
-          'bodyEn': enCtrl.text.trim(),
-          'bodyUr': urCtrl.text.trim(),
-          'coverImage': imgCtrl.text.trim().isEmpty
-              ? 'assets/images/crow_scene1.png'
-              : imgCtrl.text.trim(),
-        });
-      });
-    }
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision
+        .removeListener(_onSyncRevisionChanged);
+    _quizStreamSub?.cancel();
+    super.dispose();
   }
+
+ 
 
   @override
   Widget build(BuildContext context) {
@@ -197,23 +199,7 @@ class _EnglishStoriesScreenState extends State<EnglishStoriesScreen> {
                               color: Color(0xFF1B1C19),
                             ),
                           ),
-                          InkWell(
-                            onTap: _openAddStoryDialog,
-                            child: Container(
-                              width: 34,
-                              height: 34,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF006689),
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.add,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                            ),
-                          ),
+                         
                         ],
                       ),
                     ),
@@ -341,9 +327,22 @@ class _EnglishStoriesScreenState extends State<EnglishStoriesScreen> {
             child: SizedBox(
               height: 176,
               width: double.infinity,
-              child: imageUrl.startsWith('assets/')
-                  ? Image.asset(imageUrl, fit: BoxFit.cover)
-                  : Image.network(
+              child: imageUrl.startsWith('http')
+                  ? Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: const Color(0xFFC2E8FF),
+                        child: const Center(
+                          child: Icon(
+                            Icons.image,
+                            size: 40,
+                            color: Color(0xFF006689),
+                          ),
+                        ),
+                      ),
+                    )
+                  : Image.asset(
                       imageUrl,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) => Container(
@@ -429,7 +428,7 @@ class _EnglishStoriesScreenState extends State<EnglishStoriesScreen> {
 }
 
 // ==========================================
-// ADMIN / CUSTOM STORY READER (CONTENT ONLY)
+// ADMIN / CUSTOM STORY READER (MULTI-PAGE)
 // ==========================================
 class AdminStoryReaderScreen extends StatefulWidget {
   final Map<String, dynamic> story;
@@ -441,13 +440,42 @@ class AdminStoryReaderScreen extends StatefulWidget {
 
 class _AdminStoryReaderScreenState extends State<AdminStoryReaderScreen> {
   final FlutterTts flutterTts = FlutterTts();
+  int currentPage = 1;
   bool isPlaying = false;
+  String? toastMessage;
+  bool showToastFlag = false;
 
   String get _title => (widget.story['title'] ?? 'Story').toString();
-  String get _coverImage => (widget.story['coverImage'] ?? '').toString();
+  String get _coverImage =>
+      (widget.story['coverImage'] ?? 'assets/images/crow_scene1.png')
+          .toString();
   String get _bodyEn =>
       (widget.story['bodyEn'] ?? widget.story['description'] ?? '').toString();
   String get _bodyUr => (widget.story['bodyUr'] ?? '').toString();
+
+  List<String> _splitIntoPages(String text, int count) {
+    final clean = text.trim();
+    if (clean.isEmpty) {
+      return List.generate(count, (i) => 'Scene ${i + 1} of $_title.');
+    }
+    final sentences = clean
+        .split(RegExp(r'(?<=[.!?।])\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (sentences.length <= 1) {
+      return [
+        clean,
+        'Let us remember the moral of $_title and share kindness!',
+        'Great job reading $_title! Keep learning every day.',
+      ];
+    }
+    final pages = List.generate(count, (_) => <String>[]);
+    for (int i = 0; i < sentences.length; i++) {
+      pages[i % count].add(sentences[i]);
+    }
+    return pages.map((p) => p.isEmpty ? clean : p.join(' ')).toList();
+  }
 
   @override
   void initState() {
@@ -459,13 +487,23 @@ class _AdminStoryReaderScreenState extends State<AdminStoryReaderScreen> {
     });
   }
 
-  Future<void> _toggleAudio() async {
+  void _triggerToast(String msg) {
+    setState(() {
+      toastMessage = msg;
+      showToastFlag = true;
+    });
+    Future.delayed(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => showToastFlag = false);
+    });
+  }
+
+  Future<void> _toggleAudio(String speechText) async {
     if (isPlaying) {
       await flutterTts.stop();
       setState(() => isPlaying = false);
     } else {
       setState(() => isPlaying = true);
-      await flutterTts.speak(_bodyEn);
+      await flutterTts.speak(speechText);
     }
   }
 
@@ -477,103 +515,395 @@ class _AdminStoryReaderScreenState extends State<AdminStoryReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pagesEn = _splitIntoPages(_bodyEn, 3);
+    final pagesUr = _bodyUr.trim().isEmpty
+        ? const <String>[]
+        : _splitIntoPages(_bodyUr, 3);
+    final idx = (currentPage - 1).clamp(0, pagesEn.length - 1);
+    final pageEn = pagesEn[idx];
+    final pageUr = idx < pagesUr.length ? pagesUr[idx] : '';
+
     return Scaffold(
-      backgroundColor: const Color(0xFFFBF9F3),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFFBF9F3),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Color(0xFF1B1C19)),
-          onPressed: () {
-            flutterTts.stop();
-            Navigator.maybePop(context);
-          },
-        ),
-        title: Text(
-          _title,
-          style: const TextStyle(
-            fontFamily: 'Rubik',
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Color(0xFF1B1C19),
-          ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_coverImage.isNotEmpty)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: _coverImage.startsWith('assets/')
-                    ? Image.asset(_coverImage, height: 220, fit: BoxFit.cover)
-                    : Image.network(
-                        _coverImage,
-                        height: 220,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      backgroundColor: const Color(0xFFEFECE6),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Container(
+            color: const Color(0xFFFBF9F3),
+            child: Scaffold(
+              backgroundColor: const Color(0xFFFBF9F3),
+              appBar: PreferredSize(
+                preferredSize: const Size.fromHeight(64),
+                child: AppBar(
+                  backgroundColor: const Color(0xFFFBF9F3).withOpacity(0.85),
+                  elevation: 0,
+                  automaticallyImplyLeading: false,
+                  flexibleSpace: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              InkWell(
+                                onTap: () {
+                                  flutterTts.stop();
+                                  Navigator.maybePop(context);
+                                },
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFF0EEE8),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_back,
+                                    color: Color(0xFF1B1C19),
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              const Text(
+                                'Story Reader 📖',
+                                style: TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1B1C19),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF0EEE8),
+                              shape: BoxShape.circle,
+                            ),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                isPlaying
+                                    ? Icons.volume_up_sharp
+                                    : Icons.volume_up,
+                                color: const Color(0xFF006689),
+                                size: 18,
+                              ),
+                              onPressed: () => _toggleAudio(pageEn),
+                            ),
+                          ),
+                        ],
                       ),
-              ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _bodyEn,
-                    style: const TextStyle(
-                      fontFamily: 'Nunito Sans',
-                      fontSize: 15,
-                      height: 1.5,
-                      color: Color(0xFF1B1C19),
                     ),
                   ),
-                  if (_bodyUr.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _bodyUr,
-                      textDirection: TextDirection.rtl,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontFamily: 'Rubik',
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        height: 1.5,
-                        color: Color(0xFF3E484F),
+                ),
+              ),
+              body: Stack(
+                children: [
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 40),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF006689),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAE8E2),
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                              child: Text(
+                                'Page $currentPage of ${pagesEn.length}',
+                                style: const TextStyle(
+                                  fontFamily: 'Rubik',
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF3E484F),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: SizedBox(
+                                  height: 220,
+                                  width: double.infinity,
+                                  child: _coverImage.startsWith('http')
+                                      ? Image.network(
+                                          _coverImage,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              Container(
+                                            color: const Color(0xFFC2E8FF),
+                                            alignment: Alignment.center,
+                                            child: const Text('📖 Story Scene'),
+                                          ),
+                                        )
+                                      : Image.asset(
+                                          _coverImage,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              Container(
+                                            color: const Color(0xFFC2E8FF),
+                                            alignment: Alignment.center,
+                                            child: const Text('📖 Story Scene'),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              InkWell(
+                                onTap: () async {
+                                  await flutterTts.stop();
+                                  await flutterTts.speak(_title);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFC2E8FF),
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: const Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.record_voice_over,
+                                            color: Color(0xFF006689),
+                                            size: 18,
+                                          ),
+                                          SizedBox(width: 6),
+                                          Text(
+                                            'Phonics Focus: Listen & Repeat',
+                                            style: TextStyle(
+                                              fontFamily: 'Rubik',
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFF003F57),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      Icon(
+                                        Icons.volume_up,
+                                        color: Color(0xFF006689),
+                                        size: 18,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x1440352C),
+                                offset: Offset(0, 8),
+                                blurRadius: 24,
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                pageEn,
+                                style: const TextStyle(
+                                  fontFamily: 'Nunito Sans',
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1B1C19),
+                                  height: 1.4,
+                                ),
+                              ),
+                              if (pageUr.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  pageUr,
+                                  textAlign: TextAlign.right,
+                                  textDirection: TextDirection.rtl,
+                                  style: const TextStyle(
+                                    fontFamily: 'Rubik',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF3E484F),
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: currentPage > 1
+                                      ? const Color(0xFF24BC6B)
+                                      : const Color(0xFFF0EEE8),
+                                  foregroundColor: currentPage > 1
+                                      ? Colors.white
+                                      : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                                onPressed: currentPage > 1
+                                    ? () async {
+                                        await flutterTts.stop();
+                                        setState(() {
+                                          isPlaying = false;
+                                          currentPage--;
+                                        });
+                                      }
+                                    : null,
+                                child: const Text('Back'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 5,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: isPlaying
+                                      ? Colors.redAccent
+                                      : const Color(0xFFFFAA1D),
+                                  foregroundColor: isPlaying
+                                      ? Colors.white
+                                      : const Color(0xFF6A4300),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                                onPressed: () => _toggleAudio(pageEn),
+                                child: Text(
+                                  isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 3,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor:
+                                      currentPage < pagesEn.length
+                                          ? const Color(0xFF24BC6B)
+                                          : const Color(0xFFF0EEE8),
+                                  foregroundColor:
+                                      currentPage < pagesEn.length
+                                          ? Colors.white
+                                          : const Color(0xFF6E7980),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                                onPressed: () async {
+                                  await flutterTts.stop();
+                                  if (currentPage < pagesEn.length) {
+                                    setState(() {
+                                      isPlaying = false;
+                                      currentPage++;
+                                    });
+                                  } else {
+                                    _triggerToast('MashaAllah! Story complete ✨');
+                                    if (mounted) Navigator.maybePop(context);
+                                  }
+                                },
+                                child: Text(
+                                  currentPage == pagesEn.length
+                                      ? 'Finish'
+                                      : 'Next',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (showToastFlag && toastMessage != null)
+                    Positioned(
+                      top: 16,
+                      left: 20,
+                      right: 20,
+                      child: Center(
+                        child: Material(
+                          color: const Color(0xFFFFAA1D),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 8),
+                            child: Text(
+                              toastMessage!,
+                              style: const TextStyle(
+                                fontFamily: 'Rubik',
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2A1800),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    isPlaying ? Colors.redAccent : const Color(0xFFFFAA1D),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              onPressed: _toggleAudio,
-              child: Text(
-                isPlaying ? 'PAUSE STORY' : 'PLAY STORY',
-                style: const TextStyle(
-                  fontFamily: 'Rubik',
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

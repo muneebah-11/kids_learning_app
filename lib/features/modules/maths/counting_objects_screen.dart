@@ -99,6 +99,38 @@ String _normalizeCountingAgeGroup(dynamic rawAgeGroup, {required String fallback
   return fallbackLevel == 'KG' ? '4-5' : '3-4';
 }
 
+String _resolveCountingEmoji(String name, {String fallback = '✨'}) {
+  final n = name.trim().toLowerCase();
+  if (n.isEmpty) return fallback;
+  const Map<String, String> map = {
+    'apple': '🍎', 'apples': '🍎',
+    'star': '⭐', 'stars': '⭐',
+    'balloon': '🎈', 'balloons': '🎈',
+    'berry': '🍓', 'berries': '🍓',
+    'cat': '🐱', 'cats': '🐱',
+    'dog': '🐶', 'dogs': '🐶',
+    'car': '🚗', 'cars': '🚗',
+    'bus': '🚌', 'buses': '🚌',
+    'bird': '🐦', 'birds': '🐦',
+    'fish': '🐟', 'fishes': '🐟',
+    'flower': '🌸', 'flowers': '🌸',
+    'heart': '❤️', 'hearts': '❤️',
+  };
+  for (final entry in map.entries) {
+    if (n.contains(entry.key)) return entry.value;
+  }
+  return fallback;
+}
+
+String _toUrduDigits(int number) {
+  const digits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  return number
+      .toString()
+      .split('')
+      .map((ch) => digits[int.tryParse(ch) ?? 0])
+      .join();
+}
+
 class CountingObjectsScreen extends StatefulWidget {
   final int childId;
   final String childName;
@@ -123,78 +155,39 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
   bool isAutoCounting = false;
   String? toastMessage;
   bool showToastFlag = false;
+  int? _adminMaxOverridePG;
+  int? _adminMaxOverrideKG;
 
   final List<String> urduNumerals = [
-    "۰",
-    "۱",
-    "۲",
-    "۳",
-    "۴",
-    "۵",
-    "۶",
-    "۷",
-    "۸",
-    "۹",
-    "۱۰",
-    "۱۱",
-    "۱۲",
-    "۱۳",
-    "۱۴",
-    "۱۵",
-    "۱۶",
-    "۱۷",
-    "۱۸",
-    "۱۹",
-    "۲۰"
+    "۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۱۰",
+    "۱۱", "۱۲", "۱۳", "۱۴", "۱۵", "۱۶", "۱۷", "۱۸", "۱۹", "۲۰"
   ];
 
   final List<String> numberNamesEn = [
-    "Zero",
-    "One",
-    "Two",
-    "Three",
-    "Four",
-    "Five",
-    "Six",
-    "Seven",
-    "Eight",
-    "Nine",
-    "Ten",
-    "Eleven",
-    "Twelve",
-    "Thirteen",
-    "Fourteen",
-    "Fifteen",
-    "Sixteen",
-    "Seventeen",
-    "Eighteen",
-    "Nineteen",
-    "Twenty"
+    "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+    "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen", "Twenty"
   ];
 
   final List<String> numberNamesUr = [
-    "صفر",
-    "ایک",
-    "دو",
-    "تین",
-    "چار",
-    "پانچ",
-    "چھ",
-    "سات",
-    "آٹھ",
-    "نو",
-    "دس",
-    "گیارہ",
-    "بارہ",
-    "تیرہ",
-    "چودہ",
-    "پندرہ",
-    "سولہ",
-    "سترہ",
-    "اٹھارہ",
-    "انیس",
-    "بیس"
+    "صفر", "ایک", "دو", "تین", "چار", "پانچ", "چھ", "سات", "آٹھ", "نو", "دس",
+    "گیارہ", "بارہ", "تیرہ", "چودہ", "پندرہ", "سولہ", "سترہ", "اٹھارہ", "انیس", "بیس"
   ];
+
+  String _formatNumeral(int n) {
+    if (currentLanguage != 'ur') return '$n';
+    if (n >= 0 && n < urduNumerals.length) return urduNumerals[n];
+    return _toUrduDigits(n);
+  }
+
+  String _formatNumberWord(int n) {
+    if (currentLanguage == 'ur') {
+      if (n >= 0 && n < numberNamesUr.length) return numberNamesUr[n];
+      return _toUrduDigits(n);
+    } else {
+      if (n >= 0 && n < numberNamesEn.length) return numberNamesEn[n];
+      return '$n';
+    }
+  }
 
   final Map<String, Map<String, String>> _baseThemeData = {
     'apples': {
@@ -229,16 +222,19 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
 
   late Map<String, Map<String, String>> themeData;
 
-  int get maxNumber => currentLevel == 'PG' ? 10 : 20;
+  int get maxNumber {
+    final override = currentLevel == 'PG' ? _adminMaxOverridePG : _adminMaxOverrideKG;
+    if (override != null && override > 0) return override;
+    return currentLevel == 'PG' ? 10 : 20;
+  }
 
   String _getNumberWithItemText() {
-    final th = themeData[currentTheme]!;
+    final th = themeData[currentTheme] ?? _baseThemeData['apples']!;
+    final numWord = _formatNumberWord(currentNumber);
     if (currentLanguage == 'ur') {
-      final numWord = numberNamesUr[currentNumber];
       final itemWord = currentNumber == 1 ? th['ur']! : th['urPlural']!;
       return '$numWord $itemWord';
     } else {
-      final numWord = numberNamesEn[currentNumber];
       final itemWord = currentNumber == 1 ? th['en']! : th['enPlural']!;
       return '$numWord $itemWord';
     }
@@ -250,7 +246,13 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
     themeData = {
       for (final e in _baseThemeData.entries) e.key: Map<String, String>.from(e.value),
     };
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _initTts();
+    _syncAdminCountingContent();
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted || isAutoCounting) return;
     _syncAdminCountingContent();
   }
 
@@ -259,26 +261,22 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
     final expectedAgeGroup = levelSnapshot == 'PG' ? '3-4' : '4-5';
     try {
       final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
-        moduleId: 'math_numbers',
+        moduleId: 'math',
         ageGroup: expectedAgeGroup,
         subModule: 'counting_objects',
         itemType: 'lesson',
+        strictSubModule: false,
+        strictItemType: false,
       );
       if (!mounted) return;
 
       final filteredItems = rawItems.where((item) {
-        final itemType =
-            (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
-        if (itemType != 'lesson') return false;
-        try {
-          final itemAge = _normalizeCountingAgeGroup(
-            (item as dynamic).ageGroup,
-            fallbackLevel: levelSnapshot,
-          );
-          return itemAge == expectedAgeGroup;
-        } catch (_) {
-          return true;
-        }
+        if (item.isDeleted) return false;
+        final itemAge = _normalizeCountingAgeGroup(
+          item.ageGroup,
+          fallbackLevel: levelSnapshot,
+        );
+        return itemAge == expectedAgeGroup;
       }).toList();
 
       final nextThemes = {
@@ -286,23 +284,67 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
           e.key: Map<String, String>.from(e.value),
       };
 
+      int? maxOverride;
+
       for (final adminItem in filteredItems) {
-        final key = adminItem.id.trim().toLowerCase();
-        if (nextThemes.containsKey(key)) {
-          if (adminItem.questionEn.isNotEmpty) {
-            nextThemes[key]!['en'] = adminItem.questionEn;
-            nextThemes[key]!['enPlural'] = adminItem.questionEn;
+        final rawKey = adminItem.id.trim().toLowerCase().replaceAll("'", '');
+        final cleanedKey = rawKey
+            .replaceFirst(RegExp(r'^(?:counting_|math_|pg_|kg_)+'), '')
+            .trim();
+
+        if (rawKey.contains('max_count')) {
+          final parsedMax = int.tryParse(adminItem.correctAnswer.trim());
+          if (parsedMax != null && parsedMax > 0 && parsedMax <= 200) {
+            if (maxOverride == null || parsedMax > maxOverride) {
+              maxOverride = parsedMax;
+            }
           }
-          if (adminItem.questionUr.isNotEmpty) {
-            nextThemes[key]!['ur'] = adminItem.questionUr;
-            nextThemes[key]!['urPlural'] = adminItem.questionUr;
-          }
+          continue;
         }
+
+        final targetKey = nextThemes.containsKey(rawKey)
+            ? rawKey
+            : (nextThemes.containsKey(cleanedKey)
+                ? cleanedKey
+                : (cleanedKey.isNotEmpty ? cleanedKey : rawKey));
+        if (targetKey.isEmpty) continue;
+
+        final existing = nextThemes[targetKey];
+        final enLabel = adminItem.questionEn.trim().isNotEmpty
+            ? adminItem.questionEn.trim()
+            : (existing?['en'] ?? targetKey);
+        final urLabel = adminItem.questionUr.trim().isNotEmpty
+            ? adminItem.questionUr.trim()
+            : (existing?['ur'] ?? enLabel);
+        final emoji = _resolveCountingEmoji(
+          '$targetKey $enLabel',
+          fallback: existing?['emoji'] ?? '✨',
+        );
+
+        nextThemes[targetKey] = {
+          'emoji': emoji,
+          'en': enLabel,
+          'enPlural': enLabel.endsWith('s') ? enLabel : '${enLabel}s',
+          'ur': urLabel,
+          'urPlural': urLabel,
+        };
       }
 
       if (!mounted) return;
       setState(() {
         themeData = nextThemes;
+        if (levelSnapshot == 'PG') {
+          _adminMaxOverridePG = maxOverride;
+        } else {
+          _adminMaxOverrideKG = maxOverride;
+        }
+        if (!themeData.containsKey(currentTheme)) {
+          currentTheme = themeData.keys.first;
+        }
+        if (currentNumber > maxNumber) {
+          currentNumber = maxNumber;
+          tappedCount = 0;
+        }
       });
     } catch (e) {
       debugPrint('CountingObjects admin sync error: $e');
@@ -325,7 +367,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
           childId: widget.childId,
           childName: widget.childName,
           ageGroup: currentLevel == 'PG' ? '3-4' : '4-5',
-          moduleId: 'math_numbers',
+          moduleId: 'math',
           itemId: 'counting_${currentLevel.toLowerCase()}_$currentNumber',
           stars: stars,
           subjectKey: 'math',
@@ -368,8 +410,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
       tappedCount = index;
     });
 
-    String spokenText =
-        currentLanguage == 'ur' ? numberNamesUr[index] : numberNamesEn[index];
+    String spokenText = _formatNumberWord(index);
     _showToast(spokenText);
 
     if (tappedCount == currentNumber) {
@@ -393,8 +434,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
         tappedCount = i;
       });
 
-      String spokenText =
-          currentLanguage == 'ur' ? numberNamesUr[i] : numberNamesEn[i];
+      String spokenText = _formatNumberWord(i);
 
       setState(() {
         toastMessage = spokenText;
@@ -425,6 +465,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
     isAutoCounting = false;
     flutterTts.stop();
     super.dispose();
@@ -433,7 +474,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
   @override
   Widget build(BuildContext context) {
     bool isUrdu = currentLanguage == 'ur';
-    var th = themeData[currentTheme]!;
+    var th = themeData[currentTheme] ?? _baseThemeData['apples']!;
 
     return Scaffold(
       backgroundColor: const Color(0xFFEFECE6),
@@ -599,8 +640,8 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                       if (!isAutoCounting) {
                                         setState(() {
                                           currentLevel = 'PG';
-                                          if (currentNumber > 10) {
-                                            currentNumber = 10;
+                                          if (currentNumber > maxNumber) {
+                                            currentNumber = maxNumber;
                                           }
                                           tappedCount = 0;
                                         });
@@ -641,6 +682,9 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                       if (!isAutoCounting) {
                                         setState(() {
                                           currentLevel = 'KG';
+                                          if (currentNumber > maxNumber) {
+                                            currentNumber = maxNumber;
+                                          }
                                           tappedCount = 0;
                                         });
                                         _syncAdminCountingContent();
@@ -710,9 +754,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                                 BorderRadius.circular(16),
                                           ),
                                           child: Text(
-                                            isUrdu
-                                                ? urduNumerals[currentNumber]
-                                                : '$currentNumber',
+                                            _formatNumeral(currentNumber),
                                             style: const TextStyle(
                                               fontFamily: 'Rubik',
                                               fontSize: 30,
@@ -727,9 +769,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              isUrdu
-                                                  ? numberNamesUr[currentNumber]
-                                                  : numberNamesEn[currentNumber],
+                                              _formatNumberWord(currentNumber),
                                               style: const TextStyle(
                                                 fontFamily: 'Rubik',
                                                 fontSize: 20,
@@ -740,7 +780,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                             const SizedBox(height: 2),
                                             Text(
                                               isUrdu
-                                                  ? 'نمبر ${urduNumerals[currentNumber]} از ${urduNumerals[maxNumber]}'
+                                                  ? 'نمبر ${_formatNumeral(currentNumber)} از ${_formatNumeral(maxNumber)}'
                                                   : 'Item $currentNumber of $maxNumber',
                                               style: const TextStyle(
                                                 fontFamily: 'Rubik',
@@ -786,17 +826,17 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                     color: const Color(0xFFF5F3EE),
                                     borderRadius: BorderRadius.circular(24),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      _buildThemeTab(
-                                          'apples', '🍎 Apples', '🍎 سیب'),
-                                      _buildThemeTab(
-                                          'stars', '⭐ Stars', '⭐ ستارے'),
-                                      _buildThemeTab('balloons', '🎈 Balloons',
-                                          '🎈 غبارے'),
-                                      _buildThemeTab('berries', '🍓 Berries',
-                                          '🍓 سٹرابیری'),
-                                    ],
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: themeData.entries.map((entry) {
+                                        final key = entry.key;
+                                        final val = entry.value;
+                                        final enLabel = '${val['emoji'] ?? '✨'} ${val['enPlural'] ?? val['en'] ?? key}';
+                                        final urLabel = '${val['emoji'] ?? '✨'} ${val['urPlural'] ?? val['ur'] ?? key}';
+                                        return _buildThemeTab(key, enLabel, urLabel);
+                                      }).toList(),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -845,7 +885,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                       ),
                                       child: Text(
                                         isUrdu
-                                            ? '${urduNumerals[tappedCount]} از ${urduNumerals[currentNumber]} گن لیے'
+                                            ? '${_formatNumeral(tappedCount)} از ${_formatNumeral(currentNumber)} گن لیے'
                                             : '$tappedCount of $currentNumber tapped',
                                         style: const TextStyle(
                                           fontFamily: 'Rubik',
@@ -917,9 +957,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                                 ),
                                                 alignment: Alignment.center,
                                                 child: Text(
-                                                  isUrdu
-                                                      ? urduNumerals[itemNum]
-                                                      : '$itemNum',
+                                                  _formatNumeral(itemNum),
                                                   style: const TextStyle(
                                                     fontFamily: 'Rubik',
                                                     fontSize: 10,
@@ -1067,9 +1105,7 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
                                             ),
                                             alignment: Alignment.center,
                                             child: Text(
-                                              isUrdu
-                                                  ? urduNumerals[num]
-                                                  : '$num',
+                                              _formatNumeral(num),
                                               style: TextStyle(
                                                 fontFamily: 'Rubik',
                                                 fontSize: 13,
@@ -1140,32 +1176,30 @@ class _CountingObjectsScreenState extends State<CountingObjectsScreen> {
   Widget _buildThemeTab(String key, String enLabel, String urLabel) {
     bool isSelected = currentTheme == key;
     bool isUrdu = currentLanguage == 'ur';
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          if (!isAutoCounting) {
-            setState(() => currentTheme = key);
-          }
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            isUrdu ? urLabel : enLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontFamily: 'Rubik',
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: isSelected
-                  ? const Color(0xFF1B1C19)
-                  : const Color(0xFF3E484F),
-            ),
+    return InkWell(
+      onTap: () {
+        if (!isAutoCounting) {
+          setState(() => currentTheme = key);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          isUrdu ? urLabel : enLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'Rubik',
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: isSelected
+                ? const Color(0xFF1B1C19)
+                : const Color(0xFF3E484F),
           ),
         ),
       ),

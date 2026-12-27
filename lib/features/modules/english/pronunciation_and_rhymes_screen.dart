@@ -101,6 +101,51 @@ class PronunciationModel {
   });
 }
 
+String _emojiForPronWord(String input, {String fallback = '🎵'}) {
+  final w = input.trim().toLowerCase();
+  const map = <String, String>{
+    'apple': '🍎',
+    'ant': '🐜',
+    'airplane': '✈️',
+    'ball': '⚽',
+    'bat': '🦇',
+    'bag': '🎒',
+    'cat': '🐱',
+    'cup': '☕',
+    'car': '🚗',
+    'dog': '🐶',
+    'duck': '🦆',
+    'egg': '🥚',
+    'elephant': '🐘',
+    'fish': '🐟',
+    'grapes': '🍇',
+    'hat': '🎩',
+    'ice cream': '🍦',
+    'jug': '🫖',
+    'kite': '🪁',
+    'lion': '🦁',
+    'monkey': '🐵',
+    'nest': '🪹',
+    'owl': '🦉',
+    'penguin': '🐧',
+    'queen': '👑',
+    'rabbit': '🐰',
+    'sun': '☀️',
+    'tiger': '🐯',
+    'umbrella': '☂️',
+    'violin': '🎻',
+    'watch': '⌚',
+    'xylophone': '🎼',
+    'yo-yo': '🪀',
+    'zebra': '🦓',
+  };
+  if (map.containsKey(w)) return map[w]!;
+  for (final entry in map.entries) {
+    if (w.contains(entry.key)) return entry.value;
+  }
+  return fallback;
+}
+
 String _normalizePronAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlayGroup}) {
   final value = (rawAgeGroup ?? '').toString().trim().toLowerCase();
   if (value.contains('4-5') || value.contains('kg') || value.contains('kinder')) {
@@ -110,6 +155,25 @@ String _normalizePronAgeGroup(dynamic rawAgeGroup, {required bool fallbackIsPlay
     return '3-4';
   }
   return fallbackIsPlayGroup ? '3-4' : '4-5';
+}
+
+bool _matchesExactPronAgeGroup(AdminSyncedItem item, String expectedAgeGroup) {
+  final normalized = _normalizePronAgeGroup(
+    item.ageGroup,
+    fallbackIsPlayGroup: expectedAgeGroup == '3-4',
+  );
+  if (normalized != expectedAgeGroup) return false;
+
+  final idLower = item.id.trim().toLowerCase();
+  if (expectedAgeGroup == '4-5' &&
+      (idLower.contains('_pg_') || idLower.endsWith('_pg'))) {
+    return false;
+  }
+  if (expectedAgeGroup == '3-4' &&
+      (idLower.contains('_kg_') || idLower.endsWith('_kg'))) {
+    return false;
+  }
+  return true;
 }
 
 bool _resolvePronIsPlayGroup(dynamic childAge, dynamic childClass) {
@@ -233,7 +297,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       letter: 'I', smallLetter: 'i', emoji: '🍦', soundIPA: '/aɪ/',
       songTitle: 'The Phonics ABC Song (Letter I)', songLevel: 'Level 1 • Catchy Rhyme & Beat',
       karaokeLine: 'I ih Ice cream, I ih Igloo, I ih Ink',
-      rhymePairs: [{'pair': 'Pig & Fig', 'phonics': 'P • i • g rhymes with F • i • g', 'emoji1': '🐷', 'emoji2': ' figs'}],
+      rhymePairs: [{'pair': 'Pig & Fig', 'phonics': 'P • i • g rhymes with F • i • g', 'emoji1': '🐷', 'emoji2': '🫐'}],
       themeColor: const Color(0xFFFFF3CD),
     ),
     PronunciationModel(
@@ -335,7 +399,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       themeColor: const Color(0xFFFFDDB6),
     ),
     PronunciationModel(
-      letter: 'X', smallLetter: 'x', emoji: '🛜', soundIPA: '/ks/',
+      letter: 'X', smallLetter: 'x', emoji: '🎼', soundIPA: '/ks/',
       songTitle: 'The Phonics ABC Song (Letter X)', songLevel: 'Level 1 • Catchy Rhyme & Beat',
       karaokeLine: 'X ks Xylophone, X ks Box, X ks Fox',
       rhymePairs: [{'pair': 'Box & Fox', 'phonics': 'B • o • x rhymes with F • o • x', 'emoji1': '📦', 'emoji2': '🦊'}],
@@ -362,9 +426,16 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
     super.initState();
     currentIndex = widget.letterIndex;
     isPlayGroup = _resolvePronIsPlayGroup(widget.childAge, widget.childClass);
+    AdminContentScan.instance.syncRevision.addListener(_onAdminSyncChanged);
     _loadStarsFromDB();
     _initTts();
     _syncAdminContent();
+  }
+
+  void _onAdminSyncChanged() {
+    if (!mounted) return;
+    unawaited(_syncAdminContent());
+    _loadStarsFromDB();
   }
 
   Future<void> _syncAdminContent() async {
@@ -377,17 +448,11 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
         itemType: 'lesson',
       );
       final strictlyFiltered = rawItems.where((item) {
-        final itemType = (item as dynamic).itemType?.toString().toLowerCase() ?? 'lesson';
-        if (itemType != 'lesson') return false;
-        try {
-          final itemAge = _normalizePronAgeGroup(
-            (item as dynamic).ageGroup,
-            fallbackIsPlayGroup: isPlayGroup,
-          );
-          return itemAge == expectedAgeGroup;
-        } catch (_) {
-          return true;
-        }
+        final rawType = item.itemType.trim().toLowerCase();
+        final typeOk = rawType.isEmpty ||
+            rawType.contains('lesson') ||
+            rawType.contains('content');
+        return typeOk && _matchesExactPronAgeGroup(item, expectedAgeGroup);
       }).toList();
 
       if (!mounted) return;
@@ -410,22 +475,41 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
       adminItems: _adminContent,
       getId: (item) => item.letter.toLowerCase(),
       convertItem: (adminItem, existing) {
-        final titleOrLine = adminItem.questionEn.isNotEmpty
-            ? adminItem.questionEn
+        final titleOrLine = adminItem.questionEn.trim().isNotEmpty
+            ? adminItem.questionEn.trim()
             : (existing?.karaokeLine ?? '');
-        final letter = existing?.letter ??
-            (adminItem.correctAnswer.isNotEmpty
-                ? adminItem.correctAnswer.substring(0, 1).toUpperCase()
-                : 'A');
+        final rawKey = adminItem.correctAnswer.trim().isNotEmpty
+            ? adminItem.correctAnswer.trim().substring(0, 1).toUpperCase()
+            : (existing?.letter ?? 'A');
+        final letter = RegExp(r'^[A-Z]$').hasMatch(rawKey)
+            ? rawKey
+            : (existing?.letter ?? 'A');
+        final updatedPairs = adminItem.options.isNotEmpty
+            ? adminItem.options.map((opt) {
+                final cleanOpt = opt.trim();
+                final parts = cleanOpt.split('&');
+                final w1 = parts.isNotEmpty ? parts[0].trim() : cleanOpt;
+                final w2 = parts.length > 1 ? parts[1].trim() : '';
+                return <String, String>{
+                  'pair': cleanOpt,
+                  'phonics': w2.isNotEmpty
+                      ? '${w1.split('').join(' • ')} rhymes with ${w2.split('').join(' • ')}'
+                      : cleanOpt,
+                  'emoji1': _emojiForPronWord(w1, fallback: '🎵'),
+                  'emoji2': _emojiForPronWord(w2.isNotEmpty ? w2 : w1, fallback: '🎶'),
+                };
+              }).toList()
+            : (existing?.rhymePairs ?? const []);
+
         return PronunciationModel(
           letter: letter,
-          smallLetter: existing?.smallLetter ?? letter.toLowerCase(),
-          emoji: existing?.emoji ?? '🎵',
+          smallLetter: letter.toLowerCase(),
+          emoji: _emojiForPronWord(titleOrLine, fallback: existing?.emoji ?? '🎵'),
           soundIPA: existing?.soundIPA ?? '/♪/',
           songTitle: existing?.songTitle ?? 'The Phonics ABC Song (Letter $letter)',
           songLevel: existing?.songLevel ?? 'Level 1 • Catchy Rhyme & Beat',
           karaokeLine: titleOrLine.isNotEmpty ? titleOrLine : 'Sing along with $letter',
-          rhymePairs: existing?.rhymePairs ?? const [],
+          rhymePairs: updatedPairs,
           themeColor: existing?.themeColor ?? const Color(0xFFC2E8FF),
         );
       },
@@ -547,6 +631,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onAdminSyncChanged);
     _playbackTimer?.cancel();
     flutterTts.stop();
     super.dispose();
@@ -842,6 +927,10 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                   const SizedBox(height: 10),
                   Column(
                     children: currentModel.rhymePairs.map((pair) {
+                      final pairText = pair['pair'] ?? '';
+                      final phonicsText = pair['phonics'] ?? '';
+                      final emoji1 = pair['emoji1'] ?? '🎵';
+                      final emoji2 = pair['emoji2'] ?? '🎶';
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(10),
@@ -855,7 +944,7 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                             Container(
                               padding: const EdgeInsets.all(6),
                               decoration: BoxDecoration(color: const Color(0xFFFFDDB6), borderRadius: BorderRadius.circular(12)),
-                              child: Text(pair['emoji1']!, style: const TextStyle(fontSize: 18)),
+                              child: Text(emoji1, style: const TextStyle(fontSize: 18)),
                             ),
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 4),
@@ -864,20 +953,20 @@ class _PronunciationHomeScreenState extends State<PronunciationHomeScreen> {
                             Container(
                               padding: const EdgeInsets.all(6),
                               decoration: BoxDecoration(color: const Color(0xFFC2E8FF), borderRadius: BorderRadius.circular(12)),
-                              child: Text(pair['emoji2']!, style: const TextStyle(fontSize: 18)),
+                              child: Text(emoji2, style: const TextStyle(fontSize: 18)),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(pair['pair']!, style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
-                                  Text(pair['phonics']!, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, color: Color(0xFF6E7980))),
+                                  Text(pairText, style: const TextStyle(fontFamily: 'Rubik', fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1B1C19))),
+                                  Text(phonicsText, style: const TextStyle(fontFamily: 'Nunito Sans', fontSize: 10, color: Color(0xFF6E7980))),
                                 ],
                               ),
                             ),
                             InkWell(
-                              onTap: () => _speakText(pair['pair']!),
+                              onTap: () => _speakText(pairText),
                               child: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: const BoxDecoration(color: Color(0xFF2BB0E6), shape: BoxShape.circle),

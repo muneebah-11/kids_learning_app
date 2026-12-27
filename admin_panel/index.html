@@ -18,7 +18,7 @@
       --danger: #ba1a1a;
       --danger-bg: #ffdad6;
     }
-    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+*, *::before, *::after { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); }
     header {
       background: var(--primary); color: #fff; padding: 16px 24px;
@@ -193,6 +193,7 @@
         <div><label>Content / Question (Urdu)</label><input id="qUr" placeholder="سیب کس حرف سے آتا ہے؟" /></div>
         <div><label>Options (Comma separated)</label><input id="qOptions" placeholder="A, B, C" /></div>
         <div><label>Display Order</label><input id="qOrder" type="number" value="1" /></div>
+        <div><label>Story / Cover Image Path</label><input id="qImage" placeholder="assets/images/sparrow_morning.png" /></div>
       </div>
 
       <div class="path-hint">
@@ -246,9 +247,9 @@
           <label>Category (Sub-Module)</label>
           <select id="islCategory">
             <option value="Basic Duas">Basic Duas</option>
-            <option value="Kalma">Kalma</option>
+            
             <option value="Short Surahs">Short Surahs</option>
-            <option value="Namaz Learning">Namaz Learning</option>
+           
           </select>
         </div>
         <div>
@@ -279,7 +280,6 @@
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
         <div>
           <h2 style="margin-bottom:4px;">Live Learner Progress (Day-by-Day)</h2>
-          
         </div>
         <div class="action-group">
           <div>

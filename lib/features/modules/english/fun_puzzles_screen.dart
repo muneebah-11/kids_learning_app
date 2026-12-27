@@ -64,6 +64,20 @@ String _normalizePuzzleAgeGroup(dynamic rawAgeGroup, {required String fallbackGr
   return fallbackGrade == 'playgroup' ? '3-4' : '4-5';
 }
 
+String _resolvePuzzleEmoji(String text, {String fallback = '⭐'}) {
+  final t = text.trim().toLowerCase();
+  if (t.isEmpty) return fallback;
+  const Map<String, String> map = {
+    'apple': '🍎', 'bus': '🚌', 'cat': '🐱', 'kitty': '🐱', 'dog': '🐶',
+    'duck': '🦆', 'star': '⭐', 'lion': '🦁', 'sun': '🌞', 'grapes': '🍇',
+    'cake': '🎂', 'ball': '⚽', 'fish': '🐟', 'bird': '🐦', 'car': '🚗',
+  };
+  for (final entry in map.entries) {
+    if (t.contains(entry.key)) return entry.value;
+  }
+  return fallback;
+}
+
 class FunActivitiesPuzzlesScreen extends StatefulWidget {
   final int? childId;
   final int? initialStars;
@@ -289,8 +303,20 @@ class _FunActivitiesPuzzlesScreenState
     if (widget.initialStars != null) {
       _totalStars = widget.initialStars!;
     }
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _loadChildAndStars();
     _syncAdminPuzzleItems();
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted) return;
+    _syncAdminPuzzleItems();
+  }
+
+  @override
+  void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
+    super.dispose();
   }
 
   @override
@@ -300,6 +326,31 @@ class _FunActivitiesPuzzlesScreenState
       _savedPuzzleIdsInSession.clear();
       _loadChildAndStars();
     }
+  }
+
+  String _resolveTargetActivityId(AdminSyncedItem item, String gradeSnapshot) {
+    final prefix = gradeSnapshot == 'playgroup' ? 'pg' : 'kg';
+    final raw = '${item.id} ${item.subModule} ${item.questionEn}'.toLowerCase();
+
+    if (raw.contains('pg-1') || raw.contains('drag_letter') || raw.contains('letter_to_picture')) {
+      return 'pg-1';
+    }
+    if (raw.contains('pg-2') || raw.contains('big_little') || raw.contains('pairs')) {
+      return 'pg-2';
+    }
+    if (raw.contains('pg-3') || raw.contains('shadow') || raw.contains('silhouette')) {
+      return 'pg-3';
+    }
+    if (raw.contains('kg-1') || raw.contains('initial_letter') || raw.contains('sound_match')) {
+      return 'kg-1';
+    }
+    if (raw.contains('kg-2') || raw.contains('word_builder') || raw.contains('missing_letter')) {
+      return 'kg-2';
+    }
+    if (raw.contains('kg-3') || raw.contains('uppercase') || raw.contains('lowercase')) {
+      return 'kg-3';
+    }
+    return '$prefix-1';
   }
 
   Future<void> _syncAdminPuzzleItems() async {
@@ -314,24 +365,18 @@ class _FunActivitiesPuzzlesScreenState
         moduleId: 'english_abc',
         ageGroup: ageCode,
         subModule: 'fun_puzzles',
+        strictSubModule: false,
+        strictItemType: false,
       );
       if (!mounted) return;
 
       final adminItems = rawItems.where((item) {
-        try {
-          final itemType =
-              (item as dynamic).itemType?.toString().toLowerCase() ?? 'puzzle';
-          if (itemType != 'puzzle' && itemType != 'quiz' && itemType != 'lesson') {
-            return false;
-          }
-          final itemAge = _normalizePuzzleAgeGroup(
-            (item as dynamic).ageGroup,
-            fallbackGrade: gradeSnapshot,
-          );
-          return itemAge == ageCode;
-        } catch (_) {
-          return true;
-        }
+        if (item.isDeleted) return false;
+        final itemAge = _normalizePuzzleAgeGroup(
+          item.ageGroup,
+          fallbackGrade: gradeSnapshot,
+        );
+        return itemAge == ageCode;
       }).toList();
 
       if (adminItems.isEmpty) {
@@ -345,34 +390,54 @@ class _FunActivitiesPuzzlesScreenState
         return;
       }
 
-      final merged =
-          AdminContentScan.instance.mergeWithBaseList<PuzzleActivityData>(
-        baseItems: baseList,
-        adminItems: adminItems,
-        getId: (item) => item.id,
-        convertItem: (adminItem, existing) {
-          final target = existing ?? baseList.first;
-          final ans = adminItem.correctAnswer.trim().isNotEmpty
-              ? adminItem.correctAnswer.trim()
-              : target.rounds.first.answer;
-          final choices = adminItem.options.isNotEmpty
-              ? adminItem.options
-              : target.rounds.first.choices;
+      final Map<String, List<PuzzleRoundData>> extraRoundsByActivity = {};
+      for (final adminItem in adminItems) {
+        final targetId = _resolveTargetActivityId(adminItem, gradeSnapshot);
+        final baseActivity = baseList.firstWhere(
+          (a) => a.id == targetId,
+          orElse: () => baseList.first,
+        );
+        final fallbackRound = baseActivity.rounds.first;
 
-          final extraRound = PuzzleRoundData(
-            prompt: adminItem.questionEn.isNotEmpty
-                ? adminItem.questionEn
-                : target.rounds.first.prompt,
-            targetLabel: ans,
-            answer: ans,
-            choices: choices,
-          );
+        final ans = adminItem.correctAnswer.trim().isNotEmpty
+            ? adminItem.correctAnswer.trim()
+            : fallbackRound.answer;
+        final choices = adminItem.options.where((o) => o.trim().isNotEmpty).isNotEmpty
+            ? adminItem.options.where((o) => o.trim().isNotEmpty).map((o) => o.trim()).toList()
+            : fallbackRound.choices;
 
-          return target.copyWith(
-            rounds: [extraRound, ...target.rounds],
-          );
-        },
-      );
+        final promptText = adminItem.questionEn.trim().isNotEmpty
+            ? adminItem.questionEn.trim()
+            : fallbackRound.prompt;
+
+        String targetLabel = ans;
+        if (targetId == 'pg-1' || targetId == 'kg-1') {
+          final emoji = _resolvePuzzleEmoji(promptText, fallback: '⭐');
+          targetLabel = '$emoji $ans';
+        } else if (targetId == 'pg-2') {
+          targetLabel = 'BIG ${ans.toUpperCase()}';
+        } else if (targetId == 'pg-3') {
+          final emoji = _resolvePuzzleEmoji(promptText, fallback: ans);
+          targetLabel = '$emoji Shadow';
+        } else if (targetId == 'kg-3') {
+          targetLabel = 'CAPITAL ${ans.toUpperCase()}';
+        }
+
+        extraRoundsByActivity.putIfAbsent(targetId, () => []).add(
+              PuzzleRoundData(
+                prompt: promptText,
+                targetLabel: targetLabel,
+                answer: ans,
+                choices: choices.contains(ans) ? choices : [ans, ...choices],
+              ),
+            );
+      }
+
+      final merged = baseList.map((activity) {
+        final injected = extraRoundsByActivity[activity.id];
+        if (injected == null || injected.isEmpty) return activity;
+        return activity.copyWith(rounds: [...injected, ...activity.rounds]);
+      }).toList();
 
       if (!mounted) return;
       setState(() {

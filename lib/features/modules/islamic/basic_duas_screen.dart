@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/services/admin_content_sync.dart';
 
 class DuaModel {
   final String id;
@@ -59,6 +60,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
   late int totalStars;
   int badgesWon = 0;
   int? _resolvedChildId;
+  String _resolvedChildName = 'Child';
 
   String? currentlyPlayingId;
   double audioProgress = 0.0;
@@ -67,6 +69,12 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
   final Set<String> claimedRewards = {};
   late FlutterTts flutterTts;
+
+  StreamSubscription<List<AdminSyncedItem>>? _islamicStreamSub;
+  List<DuaModel> _jsonPgDuas = [];
+  List<DuaModel> _jsonKgDuas = [];
+  List<DuaModel> _firestorePgDuas = [];
+  List<DuaModel> _firestoreKgDuas = [];
 
   final List<DuaModel> _basePgDuas = const [
     DuaModel(
@@ -248,6 +256,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     _initTts();
     _loadChildAndStars();
     _loadDynamicDuasFromJson();
+    _bindFirestoreIslamicSync();
   }
 
   Future<void> _initTts() async {
@@ -283,6 +292,205 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
     return 'pg';
   }
 
+  bool _isDuaCategory(String rawCat) {
+    final cat = rawCat.trim().toLowerCase();
+    return cat == 'basic duas' || cat == 'dua' || cat == 'duas';
+  }
+
+  DuaModel _duaFromSyncedItem(AdminSyncedItem item, String grade) {
+    final cleanId = item.id.trim();
+    final titleEn = item.titleEn.isNotEmpty
+        ? item.titleEn
+        : (item.questionEn.isNotEmpty
+            ? item.questionEn
+            : cleanId.replaceAll('_', ' '));
+    final titleUr = item.titleUr.isNotEmpty ? item.titleUr : titleEn;
+    final arabic = item.arabic.isNotEmpty ? item.arabic : titleEn;
+    final fallbackImg = grade == 'kg'
+        ? 'assets/images/kg_after_eating.png'
+        : 'assets/images/pg_eating.png';
+
+    return DuaModel(
+      id: cleanId,
+      grade: grade,
+      titleEn: titleEn,
+      titleUr: titleUr,
+      categoryEn: item.category.isNotEmpty ? item.category : 'Basic Duas',
+      categoryUr: 'مسنون دعا',
+      arabic: arabic,
+      translationEn: titleEn,
+      translationUr: titleUr,
+      instructionEn: 'Listen carefully and recite slowly with barakah.',
+      instructionUr: 'آرام سے سنیں اور برکت کے ساتھ یہ دعا دہرائیں۔',
+      imagePath: _normalizeImagePath(item.imagePath, fallbackImg),
+    );
+  }
+
+  void _recomputeDuasLists() {
+    final removedIds = AdminContentScan.instance.lastRemovedIslamicIds.value;
+
+    final mergedPg = AdminContentScan.instance.mergeWithBaseList<DuaModel>(
+      baseItems: [..._basePgDuas, ..._jsonPgDuas],
+      adminItems: _firestorePgDuas
+          .map((d) => AdminSyncedItem(
+                id: d.id,
+                moduleId: 'islamic_content',
+                ageGroup: '3-4',
+                subModule: 'basic_duas',
+                itemType: 'lesson',
+                starsReward: 1,
+                order: 999,
+                questionEn: d.titleEn,
+                questionUr: d.titleUr,
+                correctAnswer: d.arabic,
+                options: const [],
+                category: d.categoryEn,
+                arabic: d.arabic,
+                titleEn: d.titleEn,
+                titleUr: d.titleUr,
+                imagePath: d.imagePath,
+                isAdminItem: true,
+              ))
+          .toList(),
+      getId: (d) => d.id,
+      removedAdminIds: removedIds,
+      convertItem: (admin, existing) => DuaModel(
+        id: admin.id,
+        grade: 'pg',
+        titleEn: admin.titleEn.isNotEmpty
+            ? admin.titleEn
+            : (existing?.titleEn ?? admin.id),
+        titleUr: admin.titleUr.isNotEmpty
+            ? admin.titleUr
+            : (existing?.titleUr ?? admin.titleEn),
+        categoryEn: admin.category.isNotEmpty
+            ? admin.category
+            : (existing?.categoryEn ?? 'Basic Duas'),
+        categoryUr: existing?.categoryUr ?? 'مسنون دعا',
+        arabic: admin.arabic.isNotEmpty
+            ? admin.arabic
+            : (existing?.arabic ?? admin.titleEn),
+        translationEn: admin.titleEn.isNotEmpty
+            ? admin.titleEn
+            : (existing?.translationEn ?? ''),
+        translationUr: admin.titleUr.isNotEmpty
+            ? admin.titleUr
+            : (existing?.translationUr ?? ''),
+        instructionEn: existing?.instructionEn ??
+            'Listen carefully and recite slowly with barakah.',
+        instructionUr: existing?.instructionUr ??
+            'آرام سے سنیں اور برکت کے ساتھ یہ دعا دہرائیں۔',
+        imagePath: admin.imagePath.isNotEmpty
+            ? _normalizeImagePath(
+                admin.imagePath,
+                existing?.imagePath ?? 'assets/images/pg_eating.png',
+              )
+            : (existing?.imagePath ?? 'assets/images/pg_eating.png'),
+      ),
+    );
+
+    final mergedKg = AdminContentScan.instance.mergeWithBaseList<DuaModel>(
+      baseItems: [..._baseKgDuas, ..._jsonKgDuas],
+      adminItems: _firestoreKgDuas
+          .map((d) => AdminSyncedItem(
+                id: d.id,
+                moduleId: 'islamic_content',
+                ageGroup: '4-5',
+                subModule: 'basic_duas',
+                itemType: 'lesson',
+                starsReward: 1,
+                order: 999,
+                questionEn: d.titleEn,
+                questionUr: d.titleUr,
+                correctAnswer: d.arabic,
+                options: const [],
+                category: d.categoryEn,
+                arabic: d.arabic,
+                titleEn: d.titleEn,
+                titleUr: d.titleUr,
+                imagePath: d.imagePath,
+                isAdminItem: true,
+              ))
+          .toList(),
+      getId: (d) => d.id,
+      removedAdminIds: removedIds,
+      convertItem: (admin, existing) => DuaModel(
+        id: admin.id,
+        grade: 'kg',
+        titleEn: admin.titleEn.isNotEmpty
+            ? admin.titleEn
+            : (existing?.titleEn ?? admin.id),
+        titleUr: admin.titleUr.isNotEmpty
+            ? admin.titleUr
+            : (existing?.titleUr ?? admin.titleEn),
+        categoryEn: admin.category.isNotEmpty
+            ? admin.category
+            : (existing?.categoryEn ?? 'Basic Duas'),
+        categoryUr: existing?.categoryUr ?? 'مسنون دعا',
+        arabic: admin.arabic.isNotEmpty
+            ? admin.arabic
+            : (existing?.arabic ?? admin.titleEn),
+        translationEn: admin.titleEn.isNotEmpty
+            ? admin.titleEn
+            : (existing?.translationEn ?? ''),
+        translationUr: admin.titleUr.isNotEmpty
+            ? admin.titleUr
+            : (existing?.translationUr ?? ''),
+        instructionEn: existing?.instructionEn ??
+            'Listen carefully and recite slowly with barakah.',
+        instructionUr: existing?.instructionUr ??
+            'آرام سے سنیں اور برکت کے ساتھ یہ دعا دہرائیں۔',
+        imagePath: admin.imagePath.isNotEmpty
+            ? _normalizeImagePath(
+                admin.imagePath,
+                existing?.imagePath ?? 'assets/images/kg_after_eating.png',
+              )
+            : (existing?.imagePath ?? 'assets/images/kg_after_eating.png'),
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      pgDuas = mergedPg;
+      kgDuas = mergedKg;
+    });
+  }
+
+  void _applySyncedIslamicItems(List<AdminSyncedItem> items) {
+    final pgList = <DuaModel>[];
+    final kgList = <DuaModel>[];
+
+    for (final item in items) {
+      if (item.isDeleted || item.id.isEmpty) continue;
+      if (!_isDuaCategory(item.category)) continue;
+      final grade = item.ageGroup == '4-5' ? 'kg' : 'pg';
+      final dua = _duaFromSyncedItem(item, grade);
+      if (grade == 'kg') {
+        kgList.add(dua);
+      } else {
+        pgList.add(dua);
+      }
+    }
+
+    _firestorePgDuas = pgList;
+    _firestoreKgDuas = kgList;
+    _recomputeDuasLists();
+  }
+
+  void _bindFirestoreIslamicSync() {
+    AdminContentScan.instance.fetchIslamicItems().then((items) {
+      if (mounted) _applySyncedIslamicItems(items);
+    }).catchError((_) {});
+
+    _islamicStreamSub = AdminContentScan.instance
+        .streamIslamicItems()
+        .listen((items) {
+      if (mounted) _applySyncedIslamicItems(items);
+    }, onError: (e) {
+      debugPrint('BasicDuas Firestore stream error: $e');
+    });
+  }
+
   Future<void> _loadDynamicDuasFromJson() async {
     try {
       final String rawJson =
@@ -299,11 +507,8 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
         if (item is! Map) continue;
         final map = Map<String, dynamic>.from(item);
 
-        final String cat =
-            (map['category'] ?? '').toString().trim().toLowerCase();
-        final bool isDuaCategory =
-            cat == 'basic duas' || cat == 'dua' || cat == 'duas';
-        if (!isDuaCategory) continue;
+        final String cat = (map['category'] ?? '').toString().trim();
+        if (!_isDuaCategory(cat)) continue;
 
         final String resolvedGrade =
             _resolveGradeFromSectionAndGrade(map['section'], map['grade']);
@@ -315,8 +520,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
                 (id.isNotEmpty ? id.replaceAll('_', ' ') : 'Basic Dua'))
             .toString()
             .trim();
-        final String titleUr =
-            (map['titleUr'] ?? titleEn).toString().trim();
+        final String titleUr = (map['titleUr'] ?? titleEn).toString().trim();
         final String transEn =
             (map['translationEn'] ?? map['meaningEn'] ?? titleEn)
                 .toString()
@@ -343,7 +547,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
         if (arabic.isEmpty && titleEn.isEmpty) continue;
 
         final dua = DuaModel(
-          id: 'json_$id',
+          id: id,
           grade: resolvedGrade,
           titleEn: titleEn,
           titleUr: titleUr,
@@ -366,11 +570,9 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
         }
       }
 
-      if (!mounted) return;
-      setState(() {
-        pgDuas = [..._basePgDuas, ...dynamicPg];
-        kgDuas = [..._baseKgDuas, ...dynamicKg];
-      });
+      _jsonPgDuas = dynamicPg;
+      _jsonKgDuas = dynamicKg;
+      _recomputeDuasLists();
     } catch (e) {
       debugPrint('BasicDuas JSON load error: $e');
     }
@@ -432,6 +634,10 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
       if (!mounted) return;
       setState(() {
         _resolvedChildId = childId;
+        _resolvedChildName =
+            (activeChild?.name.trim().isNotEmpty ?? false)
+                ? activeChild!.name.trim()
+                : 'Child';
         childGrade = detectedGrade;
         currentGrade = detectedGrade;
         totalStars = syncedStars;
@@ -450,6 +656,7 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
 
   @override
   void dispose() {
+    _islamicStreamSub?.cancel();
     _cancelSpeechRequested = true;
     flutterTts.stop();
     audioTimer?.cancel();
@@ -623,6 +830,19 @@ class _BasicDuasScreenState extends State<BasicDuasScreen> {
         totalLessons: gradeList.length,
         minutesSpent: 1,
         sectionGrade: dua.grade,
+      );
+
+      await AdminContentScan.instance.recordProgressAndSync(
+        childId: childId,
+        childName: _resolvedChildName,
+        ageGroup: dua.grade == 'kg' ? '4-5 Years' : '3-4 Years',
+        moduleId: 'islamic_content',
+        itemId: dua.id,
+        stars: 1,
+        subjectKey: 'islamic',
+        subModule: 'basic_duas',
+        itemType: 'lesson',
+        completedLessonsDelta: 1,
       );
 
       final updatedReport =

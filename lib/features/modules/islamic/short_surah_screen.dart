@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
+import 'package:kids_learning_app/services/admin_content_sync.dart';
 
 class SurahModel {
   final int id;
+  final String syncKey;
   final String titleEn;
   final String titleUr;
   final String subEn;
@@ -22,6 +24,7 @@ class SurahModel {
 
   const SurahModel({
     required this.id,
+    this.syncKey = '',
     required this.titleEn,
     required this.titleUr,
     required this.subEn,
@@ -46,13 +49,14 @@ class SurahModel {
     final normalizedStage =
         (rawStage.contains('kg') || rawStage.contains('kinder')) ? 'kg' : 'pg';
 
-    final titleEn = (map['title_en'] ?? map['titleEn'] ?? map['title'] ?? '')
-        .toString();
+    final titleEn =
+        (map['title_en'] ?? map['titleEn'] ?? map['title'] ?? '').toString();
     final titleUr = (map['title_ur'] ?? map['titleUr'] ?? titleEn).toString();
-    final subEn = (map['sub_en'] ?? map['subEn'] ?? map['subtitle_en'] ?? '')
-        .toString();
-    final subUr = (map['sub_ur'] ?? map['subUr'] ?? map['subtitle_ur'] ?? subEn)
-        .toString();
+    final subEn =
+        (map['sub_en'] ?? map['subEn'] ?? map['subtitle_en'] ?? '').toString();
+    final subUr =
+        (map['sub_ur'] ?? map['subUr'] ?? map['subtitle_ur'] ?? subEn)
+            .toString();
 
     final versesCount = map['verses_count'] ?? map['versesCount'];
     final versesTag = (map['verses_tag'] ??
@@ -60,24 +64,26 @@ class SurahModel {
             (versesCount != null ? '🌟 $versesCount Verses' : '🌟 Short Surah'))
         .toString();
 
+    final rawIdStr = (map['id'] ?? '').toString().trim();
+    final parsedInt = int.tryParse(rawIdStr);
+    final stableId = parsedInt ??
+        (rawIdStr.isEmpty ? 0 : (rawIdStr.hashCode.abs() % 900000) + 1000);
+
     return SurahModel(
-      id: (map['id'] as int?) ?? int.tryParse('${map['id'] ?? ''}') ?? 0,
+      id: stableId,
+      syncKey: rawIdStr.isEmpty ? '$stableId' : rawIdStr,
       titleEn: titleEn,
       titleUr: titleUr,
       subEn: subEn,
       subUr: subUr,
       versesTag: versesTag,
       arabic: (map['arabic'] ?? map['arabic_text'] ?? '').toString(),
-      transEn: (map['trans_en'] ??
-              map['transEn'] ??
-              map['translation_en'] ??
-              '')
-          .toString(),
-      transUr: (map['trans_ur'] ??
-              map['transUr'] ??
-              map['translation_ur'] ??
-              '')
-          .toString(),
+      transEn:
+          (map['trans_en'] ?? map['transEn'] ?? map['translation_en'] ?? '')
+              .toString(),
+      transUr:
+          (map['trans_ur'] ?? map['transUr'] ?? map['translation_ur'] ?? '')
+              .toString(),
       audioSeconds: (map['audio_seconds'] as int?) ??
           (map['audioSeconds'] as int?) ??
           30,
@@ -117,6 +123,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   String currentStage = 'pg'; // 'pg' | 'kg'
   String childGrade = 'pg'; // 'pg' | 'kg'
   int? resolvedChildId;
+  String resolvedChildName = 'Child';
   bool isUrduLanguage = false;
   late int totalStars;
 
@@ -131,11 +138,15 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
   final Set<int> completedSurahs = {};
   late FlutterTts flutterTts;
   List<SurahModel> activeSurahsSource = [];
+  List<SurahModel> _dbSurahs = [];
+  List<SurahModel> _firestoreSurahs = [];
+  StreamSubscription<List<AdminSyncedItem>>? _islamicStreamSub;
 
   static const List<SurahModel> defaultSurahsList = [
     // --- PLAY GROUP (3-4) ---
     SurahModel(
       id: 1,
+      syncKey: 'surah_1',
       titleEn: 'Surah Al-Fatihah',
       titleUr: 'سورۃ الفاتحہ',
       subEn: 'The Opening',
@@ -155,6 +166,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     ),
     SurahModel(
       id: 2,
+      syncKey: 'surah_2',
       titleEn: 'Surah Al-Ikhlas',
       titleUr: 'سورۃ الاخلاص',
       subEn: 'The Sincerity',
@@ -174,6 +186,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     ),
     SurahModel(
       id: 3,
+      syncKey: 'surah_3',
       titleEn: 'Surah Al-Kawthar',
       titleUr: 'سورۃ الکوثر',
       subEn: 'The Abundance',
@@ -195,6 +208,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     // --- KINDERGARTEN (4-5) ---
     SurahModel(
       id: 4,
+      syncKey: 'surah_4',
       titleEn: 'Surah Al-Falaq',
       titleUr: 'سورۃ الفلق',
       subEn: 'The Daybreak',
@@ -214,6 +228,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     ),
     SurahModel(
       id: 5,
+      syncKey: 'surah_5',
       titleEn: 'Surah An-Nas',
       titleUr: 'سورۃ الناس',
       subEn: 'Mankind',
@@ -233,6 +248,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     ),
     SurahModel(
       id: 6,
+      syncKey: 'surah_6',
       titleEn: 'Surah Al-Kafirun',
       titleUr: 'سورۃ الکافرون',
       subEn: 'The Disbelievers',
@@ -259,6 +275,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     activeSurahsSource = List<SurahModel>.from(defaultSurahsList);
     _initTts();
     _loadChildAndProgress();
+    _bindFirestoreIslamicSync();
   }
 
   @override
@@ -304,6 +321,150 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
     } catch (e) {
       debugPrint('ShortSurahs TTS init error: $e');
     }
+  }
+
+  String _normalizeImagePath(String rawPath, String stage) {
+    String val = rawPath.trim().replaceAll('"', '').replaceAll('\\', '/');
+    if (val.isEmpty) {
+      return stage == 'kg'
+          ? 'assets/images/surah_icon_1.png'
+          : 'assets/images/surah_icon_2.png';
+    }
+    if (val.startsWith('assets/')) return val;
+    if (val.startsWith('images/')) return 'assets/$val';
+    return 'assets/images/$val';
+  }
+
+  bool _isSurahCategory(String rawCategory) {
+    final cat = rawCategory.trim().toLowerCase();
+    return cat.contains('surah') || cat.contains('quran');
+  }
+
+  SurahModel _surahFromSyncedItem(AdminSyncedItem item) {
+    final stage = item.ageGroup == '4-5' ? 'kg' : 'pg';
+    final cleanId = item.id.trim();
+    final parsedInt = int.tryParse(cleanId);
+    final stableId = parsedInt ?? ((cleanId.hashCode.abs() % 900000) + 1000);
+    final titleEn = item.titleEn.isNotEmpty
+        ? item.titleEn
+        : (item.questionEn.isNotEmpty
+            ? item.questionEn
+            : cleanId.replaceAll('_', ' '));
+    final titleUr = item.titleUr.isNotEmpty ? item.titleUr : titleEn;
+    final arabic = item.arabic.isNotEmpty ? item.arabic : titleEn;
+    final verses = _splitIntoVerses(arabic);
+
+    return SurahModel(
+      id: stableId,
+      syncKey: cleanId,
+      titleEn: titleEn,
+      titleUr: titleUr,
+      subEn: item.category.isNotEmpty ? item.category : 'Short Surah',
+      subUr: 'مختصر سورت',
+      versesTag: '🌟 ${verses.length} Verses',
+      arabic: arabic,
+      transEn: titleEn,
+      transUr: titleUr,
+      audioSeconds: math.max(18, verses.length * 6),
+      audioTag: 'Verse-by-Verse Pace',
+      rewardStars: item.starsReward > 0 ? item.starsReward : 2,
+      assetImagePath: _normalizeImagePath(item.imagePath, stage),
+      stage: stage,
+    );
+  }
+
+  void _recomputeSurahsList() {
+    final baseList = _dbSurahs.isNotEmpty ? _dbSurahs : defaultSurahsList;
+    final removedIds = AdminContentScan.instance.lastRemovedIslamicIds.value;
+
+    final merged = AdminContentScan.instance.mergeWithBaseList<SurahModel>(
+      baseItems: baseList,
+      adminItems: _firestoreSurahs
+          .map((s) => AdminSyncedItem(
+                id: s.syncKey.isNotEmpty ? s.syncKey : '${s.id}',
+                moduleId: 'islamic_content',
+                ageGroup: s.stage == 'kg' ? '4-5' : '3-4',
+                subModule: 'short_surahs',
+                itemType: 'lesson',
+                starsReward: s.rewardStars,
+                order: s.id,
+                questionEn: s.titleEn,
+                questionUr: s.titleUr,
+                correctAnswer: s.arabic,
+                options: const [],
+                category: s.subEn,
+                arabic: s.arabic,
+                titleEn: s.titleEn,
+                titleUr: s.titleUr,
+                imagePath: s.assetImagePath,
+                isAdminItem: true,
+              ))
+          .toList(),
+      getId: (s) => s.syncKey.isNotEmpty ? s.syncKey : '${s.id}',
+      removedAdminIds: removedIds,
+      convertItem: (admin, existing) => SurahModel(
+        id: existing?.id ?? ((admin.id.hashCode.abs() % 900000) + 1000),
+        syncKey: admin.id,
+        titleEn: admin.titleEn.isNotEmpty
+            ? admin.titleEn
+            : (existing?.titleEn ?? admin.id),
+        titleUr: admin.titleUr.isNotEmpty
+            ? admin.titleUr
+            : (existing?.titleUr ?? admin.titleEn),
+        subEn: existing?.subEn ??
+            (admin.category.isNotEmpty ? admin.category : 'Short Surah'),
+        subUr: existing?.subUr ?? 'مختصر سورت',
+        versesTag: existing?.versesTag ??
+            '🌟 ${_splitIntoVerses(admin.arabic).length} Verses',
+        arabic: admin.arabic.isNotEmpty
+            ? admin.arabic
+            : (existing?.arabic ?? admin.titleEn),
+        transEn: existing?.transEn ??
+            (admin.titleEn.isNotEmpty ? admin.titleEn : ''),
+        transUr: existing?.transUr ??
+            (admin.titleUr.isNotEmpty ? admin.titleUr : ''),
+        audioSeconds: existing?.audioSeconds ??
+            math.max(18, _splitIntoVerses(admin.arabic).length * 6),
+        audioTag: existing?.audioTag ?? 'Verse-by-Verse Pace',
+        rewardStars: existing?.rewardStars ?? 2,
+        assetImagePath: admin.imagePath.isNotEmpty
+            ? _normalizeImagePath(
+                admin.imagePath,
+                admin.ageGroup == '4-5' ? 'kg' : 'pg',
+              )
+            : (existing?.assetImagePath ?? 'assets/images/surah_icon_1.png'),
+        stage: admin.ageGroup == '4-5' ? 'kg' : 'pg',
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      activeSurahsSource = merged;
+    });
+  }
+
+  void _applySyncedIslamicItems(List<AdminSyncedItem> items) {
+    final surahs = <SurahModel>[];
+    for (final item in items) {
+      if (item.isDeleted || item.id.isEmpty) continue;
+      if (!_isSurahCategory(item.category)) continue;
+      surahs.add(_surahFromSyncedItem(item));
+    }
+    _firestoreSurahs = surahs;
+    _recomputeSurahsList();
+  }
+
+  void _bindFirestoreIslamicSync() {
+    AdminContentScan.instance.fetchIslamicItems().then((items) {
+      if (mounted) _applySyncedIslamicItems(items);
+    }).catchError((_) {});
+
+    _islamicStreamSub =
+        AdminContentScan.instance.streamIslamicItems().listen((items) {
+      if (mounted) _applySyncedIslamicItems(items);
+    }, onError: (e) {
+      debugPrint('ShortSurahs Firestore stream error: $e');
+    });
   }
 
   List<String> _splitIntoVerses(String arabicText) {
@@ -398,9 +559,8 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       }
 
       if (loaded.isNotEmpty && mounted) {
-        setState(() {
-          activeSurahsSource = loaded;
-        });
+        _dbSurahs = loaded;
+        _recomputeSurahsList();
       }
     } catch (e) {
       debugPrint('ShortSurahs dynamic load fallback: $e');
@@ -434,6 +594,9 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       if (!mounted) return;
       setState(() {
         resolvedChildId = childId;
+        resolvedChildName = (activeChild?.name.trim().isNotEmpty ?? false)
+            ? activeChild!.name.trim()
+            : 'Child';
         childGrade = resolvedGrade;
         currentStage = resolvedGrade;
         totalStars = syncedStars;
@@ -448,6 +611,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
   @override
   void dispose() {
+    _islamicStreamSub?.cancel();
     _playbackSessionId++;
     audioTimer?.cancel();
     flutterTts.stop();
@@ -558,7 +722,7 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
       if (!mounted || sessionId != _playbackSessionId) break;
 
       if (i < verses.length - 1) {
-        await Future.delayed(const Duration(milliseconds: 750));
+        await Future.delayed(const Duration(milliseconds: 900));
       }
     }
 
@@ -626,16 +790,30 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
 
       final stageSurahs =
           activeSurahsSource.where((s) => s.stage == surah.stage).length;
+      final syncId = surah.syncKey.isNotEmpty ? surah.syncKey : '${surah.id}';
 
       await DatabaseHelper.instance.saveChildProgress(
         childId: childId,
-        moduleName: 'surah_${surah.id}_${surah.stage}',
+        moduleName: 'surah_${syncId}_${surah.stage}',
         subjectKey: 'islamic',
         starsEarned: surah.rewardStars,
         completedLessons: 1,
         totalLessons: stageSurahs > 0 ? stageSurahs : 1,
         minutesSpent: 1,
         sectionGrade: surah.stage,
+      );
+
+      await AdminContentScan.instance.recordProgressAndSync(
+        childId: childId,
+        childName: resolvedChildName,
+        ageGroup: surah.stage == 'kg' ? '4-5 Years' : '3-4 Years',
+        moduleId: 'islamic_content',
+        itemId: syncId,
+        stars: surah.rewardStars,
+        subjectKey: 'islamic',
+        subModule: 'short_surahs',
+        itemType: 'lesson',
+        completedLessonsDelta: 1,
       );
 
       final updatedReport =
@@ -927,8 +1105,9 @@ class _ShortSurahsScreenState extends State<ShortSurahsScreen> {
                                     .clamp(0.0, 1.0)
                                 : 0.0;
 
-                            final int elapsedSec =
-                                isPlaying ? (currentAudioProgressMs ~/ 1000) : 0;
+                            final int elapsedSec = isPlaying
+                                ? (currentAudioProgressMs ~/ 1000)
+                                : 0;
 
                             return Container(
                               padding: const EdgeInsets.all(16),

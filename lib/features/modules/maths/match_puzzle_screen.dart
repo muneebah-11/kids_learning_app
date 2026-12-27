@@ -93,6 +93,32 @@ String _normalizePuzzleAgeGroup(dynamic rawAgeGroup, {required String fallbackMo
   return fallbackMode == 'kg' ? '4-5' : '3-4';
 }
 
+String _resolvePuzzleEmoji(String text, {required String mode}) {
+  final t = text.toLowerCase();
+  if (t.contains('rocket')) return '🚀';
+  if (t.contains('flower') || t.contains('spring')) return '🌸';
+  if (t.contains('apple')) return '🍎';
+  if (t.contains('star')) return '⭐';
+  if (t.contains('balloon')) return '🎈';
+  if (t.contains('duck')) return '🐥';
+  if (t.contains('berr') || t.contains('straw')) return '🍓';
+  if (t.contains('car')) return '🚗';
+  if (t.contains('cat')) return '🐱';
+  if (t.contains('dog')) return '🐶';
+  if (t.contains('ball')) return '⚽';
+  if (t.contains('fish')) return '🐠';
+  if (t.contains('bird')) return '🐦';
+  if (t.contains('heart')) return '💛';
+  if (t.contains('tree')) return '🌳';
+  if (t.contains('book')) return '📚';
+  if (t.contains('gem') || t.contains('diamond')) return '💎';
+  return mode == 'kg' ? '💎' : '🍎';
+}
+
+String _stripLeadingNumber(String text) {
+  return text.replaceFirst(RegExp(r'^\s*\d+\s*'), '').trim();
+}
+
 class MatchPuzzleScreen extends StatefulWidget {
   final int? childId;
   final dynamic childAge;
@@ -247,9 +273,16 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
     childAllowedMode =
         _resolvePuzzleGradeFromAge(widget.childAge, widget.childClass);
     currentMode = childAllowedMode;
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _initTts();
     _loadInitialStars();
     _loadRound(currentMode, false);
+    _syncAdminPuzzleItems(currentMode);
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted) return;
+    _loadInitialStars();
     _syncAdminPuzzleItems(currentMode);
   }
 
@@ -259,13 +292,16 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
 
     try {
       final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
-        moduleId: 'math_numbers',
+        moduleId: 'math',
         ageGroup: expectedAgeGroup,
         subModule: 'match_puzzle',
+        strictSubModule: false,
+        strictItemType: false,
       );
       if (!mounted) return;
 
       final filteredItems = rawItems.where((item) {
+        if (item.isDeleted) return false;
         try {
           final itemAge = _normalizePuzzleAgeGroup(
             (item as dynamic).ageGroup,
@@ -281,33 +317,32 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
         final parsedVal = int.tryParse(adminItem.correctAnswer.trim()) ??
             (mode == 'kg' ? 12 : 4);
         final safeVal = parsedVal.clamp(1, 30);
-        final emoji = mode == 'kg' ? '💎' : '🍎';
+        final labelEn = adminItem.questionEn.isNotEmpty
+            ? adminItem.questionEn
+            : '$safeVal Items';
+        final cleanWordEn = _stripLeadingNumber(labelEn);
+        final emoji = _resolvePuzzleEmoji('$labelEn ${adminItem.id}', mode: mode);
 
         return PuzzleItem(
           id: 'admin_${mode}_${adminItem.id}',
           value: safeVal,
           type: mode,
-          items: mode == 'pg' ? List.filled(safeVal.clamp(1, 8), emoji) : null,
+          items: mode == 'pg' ? List.filled(safeVal.clamp(1, 10), emoji) : null,
           itemEmoji: mode == 'kg' ? emoji : null,
           count: mode == 'kg' ? safeVal : null,
           countBadge: '$safeVal',
-          leftLabelEn: adminItem.questionEn.isNotEmpty
-              ? adminItem.questionEn
-              : '$safeVal Items',
+          leftLabelEn: labelEn,
           leftLabelUr: adminItem.questionUr.isNotEmpty
               ? adminItem.questionUr
               : '$safeVal اشیاء',
           rightDisplay: '$safeVal',
-          wordEn: adminItem.questionEn.isNotEmpty
-              ? adminItem.questionEn
-              : '$safeVal',
+          wordEn: cleanWordEn.isNotEmpty ? cleanWordEn : labelEn,
           wordUr: adminItem.questionUr.isNotEmpty
-              ? adminItem.questionUr
+              ? _stripLeadingNumber(adminItem.questionUr)
               : '$safeVal',
         );
       }).toList();
 
-      // Replace only this mode's dataset (strictly scoped to current age group)
       datasets[mode] = [...syncedItems, ...baseList];
 
       if (currentMode == mode) {
@@ -349,6 +384,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
     flutterTts.stop();
     super.dispose();
   }
@@ -440,7 +476,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
             childId: childId,
             childName: 'Child',
             ageGroup: currentMode == 'kg' ? '4-5' : '3-4',
-            moduleId: 'math_numbers',
+            moduleId: 'math',
             itemId: 'match_puzzle_${currentMode}_round',
             stars: 1,
             subjectKey: 'math',
@@ -576,7 +612,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
 
   @override
   Widget build(BuildContext context) {
-    bool isUr = currentLang == 'ur';
+    final bool isUr = currentLang == 'ur';
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -940,16 +976,19 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                         Expanded(
                           child: Column(
                             children: activeLevelData.map((item) {
-                              bool isMatched = matchedPairs.contains(item.id);
-                              bool isSelected = selectedLeftId == item.id;
+                              final bool isMatched = matchedPairs.contains(item.id);
+                              final bool isSelected = selectedLeftId == item.id;
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 10.0),
                                 child: InkWell(
                                   onTap: () => _onLeftClick(item),
                                   child: Container(
-                                    height: 96,
-                                    padding: const EdgeInsets.all(8),
+                                    constraints: const BoxConstraints(minHeight: 96),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 10,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: isMatched
                                           ? const Color(0xFF73FDA3)
@@ -978,25 +1017,29 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                       alignment: Alignment.center,
                                       children: [
                                         Column(
+                                          mainAxisSize: MainAxisSize.min,
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
                                             if (item.type == 'pg') ...[
                                               Wrap(
                                                 alignment: WrapAlignment.center,
-                                                spacing: 4,
-                                                children: item.items!
+                                                spacing: 3,
+                                                runSpacing: 2,
+                                                children: (item.items ?? const [])
                                                     .map(
                                                       (em) => Text(
                                                         em,
                                                         style: const TextStyle(
-                                                          fontSize: 20,
+                                                          fontSize: 18,
                                                         ),
+                                                        textScaler:
+                                                            TextScaler.noScaling,
                                                       ),
                                                     )
                                                     .toList(),
                                               ),
-                                              const SizedBox(height: 4),
+                                              const SizedBox(height: 6),
                                               Row(
                                                 mainAxisAlignment:
                                                     MainAxisAlignment.center,
@@ -1045,6 +1088,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                           0xFF1B1C19,
                                                         ),
                                                       ),
+                                                      maxLines: 1,
                                                       overflow:
                                                           TextOverflow.ellipsis,
                                                     ),
@@ -1066,19 +1110,21 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                 ),
                                                 child: Text(
                                                   List.generate(
-                                                    item.count!,
-                                                    (_) => item.itemEmoji!,
+                                                    item.count ?? 1,
+                                                    (_) => item.itemEmoji ?? '💎',
                                                   ).join(''),
                                                   style: const TextStyle(
                                                     fontSize: 12,
                                                   ),
+                                                  textScaler:
+                                                      TextScaler.noScaling,
                                                   maxLines: 2,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   textAlign: TextAlign.center,
                                                 ),
                                               ),
-                                              const SizedBox(height: 4),
+                                              const SizedBox(height: 6),
                                               Text(
                                                 isUr
                                                     ? item.leftLabelUr
@@ -1089,6 +1135,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                   fontWeight: FontWeight.bold,
                                                   color: Color(0xFF1B1C19),
                                                 ),
+                                                maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ],
@@ -1125,16 +1172,21 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                         Expanded(
                           child: Column(
                             children: randomizedRight.map((item) {
-                              bool isMatched = matchedPairs.contains(item.id);
-                              bool isSelected = selectedRightId == item.id;
+                              final bool isMatched = matchedPairs.contains(item.id);
+                              final bool isSelected = selectedRightId == item.id;
+                              final String cleanWord =
+                                  _stripLeadingNumber(item.wordEn);
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 10.0),
                                 child: InkWell(
                                   onTap: () => _onRightClick(item),
                                   child: Container(
-                                    height: 96,
-                                    padding: const EdgeInsets.all(8),
+                                    constraints: const BoxConstraints(minHeight: 96),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 10,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: isMatched
                                           ? const Color(0xFF73FDA3)
@@ -1163,6 +1215,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                       alignment: Alignment.center,
                                       children: [
                                         Column(
+                                          mainAxisSize: MainAxisSize.min,
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
@@ -1187,17 +1240,18 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(height: 4),
+                                            const SizedBox(height: 6),
                                             Text(
                                               isUr
                                                   ? '${item.rightDisplay} ${item.wordUr}'
-                                                  : '${item.rightDisplay} ${item.wordEn}',
+                                                  : '${item.rightDisplay} $cleanWord',
                                               style: const TextStyle(
                                                 fontFamily: 'Nunito Sans',
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.bold,
                                                 color: Color(0xFF3E484F),
                                               ),
+                                              maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ],
@@ -1261,7 +1315,7 @@ class _MatchPuzzleScreenState extends State<MatchPuzzleScreen>
                                 ),
                               ),
                               onPressed: () {
-                                PuzzleItem? unmatched =
+                                final PuzzleItem unmatched =
                                     activeLevelData.firstWhere(
                                   (item) => !matchedPairs.contains(item.id),
                                   orElse: () => activeLevelData.first,

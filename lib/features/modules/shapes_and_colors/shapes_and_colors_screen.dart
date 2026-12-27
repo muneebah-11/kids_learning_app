@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:kids_learning_app/core/database/database_helper.dart';
@@ -57,6 +58,28 @@ String _resolveShapesAgeGroup({
   return 'pg';
 }
 
+bool _matchesAgeGroupTag(dynamic rawAgeGroup, String expected) {
+  final normalized = (rawAgeGroup ?? '').toString().toLowerCase().trim();
+  if (normalized.isEmpty) return true;
+  if (expected == 'pg') {
+    return normalized.contains('3-4') ||
+        normalized.contains('3–4') ||
+        normalized.contains('pg') ||
+        normalized.contains('play');
+  }
+  return normalized.contains('4-5') ||
+      normalized.contains('4–5') ||
+      normalized.contains('kg') ||
+      normalized.contains('kinder');
+}
+
+Map<String, dynamic>? _toAdminItemMap(dynamic raw) {
+  if (raw is AdminSyncedItem) return raw.toMap();
+  if (raw is Map<String, dynamic>) return raw;
+  if (raw is Map) return Map<String, dynamic>.from(raw);
+  return null;
+}
+
 class PaletteItem {
   final String nameEn;
   final String nameUr;
@@ -109,7 +132,10 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
 
   List<PaletteItem> _adminPgColors = [];
   List<PaletteItem> _adminPgShapes = [];
+  List<PaletteItem> _adminKgColors = [];
+  List<PaletteItem> _adminKgShapes = [];
   List<ChallengeQuestion> _adminPgQuizRounds = [];
+  List<MonsterQuest> _adminKgMonsterQuests = [];
 
   bool get _canEarnInCurrentSection =>
       (isKindergartenMode ? 'kg' : 'pg') == childAllowedGroup;
@@ -390,13 +416,12 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
     ),
   ];
 
-  // Strict 3-4 (PG) section merge; KG stays in its separate file
   List<PaletteItem> get _activeColors => isKindergartenMode
-      ? kgColors
+      ? [...kgColors, ..._adminKgColors]
       : [...pgColors, ..._adminPgColors];
 
   List<PaletteItem> get _activeShapes => isKindergartenMode
-      ? kgShapes
+      ? [...kgShapes, ..._adminKgShapes]
       : [...pgShapes, ..._adminPgShapes];
 
   @override
@@ -408,121 +433,351 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
       initialAgeGroup: widget.initialAgeGroup,
     );
     isKindergartenMode = childAllowedGroup == 'kg';
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _initTts();
     _loadInitialStars();
-    _syncAdminPgContent();
+    _syncAdminContent();
   }
 
-  Future<void> _syncAdminPgContent() async {
+  void _onSyncRevisionChanged() {
+    if (!mounted) return;
+    _syncAdminContent();
+  }
+
+  Future<void> _syncAdminContent() async {
     try {
-      final dynamic syncService = AdminContentScan.instance;
-      final colorRaw = await _safeFetch(syncService, '3-4', 'colors');
-      final shapeRaw = await _safeFetch(syncService, '3-4', 'shapes');
-      final quizRaw = await _safeFetch(syncService, '3-4', 'quiz');
+      final syncService = AdminContentScan.instance;
+      final pgAll = await _safeFetchAllAge(syncService, '3-4');
+      final kgAll = await _safeFetchAllAge(syncService, '4-5');
+
+      final pgColorRaw = await _safeFetchSub(syncService, '3-4', 'colors');
+      final pgShapeRaw = await _safeFetchSub(syncService, '3-4', 'shapes');
+      final pgQuizRaw = await _safeFetchSub(syncService, '3-4', 'quiz');
+      final kgColorRaw = await _safeFetchSub(syncService, '4-5', 'colors');
+      final kgShapeRaw = await _safeFetchSub(syncService, '4-5', 'shapes');
+      final kgMonsterRaw = await _safeFetchSub(syncService, '4-5', 'monster');
+
+      final pgLessons = pgAll.where((e) => _resolveBucketFromAny(e) != 'quiz').toList();
+final pgColorSource = _filterByBucket(pgColorRaw.isNotEmpty ? pgColorRaw : pgLessons, 'colors');
+final pgShapeSource = _filterByBucket(pgShapeRaw.isNotEmpty ? pgShapeRaw : pgLessons, 'shapes');
+final pgQuizSource = pgQuizRaw.where((e) => _resolveBucketFromAny(e) == 'quiz').toList();
+
+final kgLessons = kgAll.where((e) => _resolveBucketFromAny(e) != 'quiz').toList();
+final kgColorSource = _filterByBucket(kgColorRaw.isNotEmpty ? kgColorRaw : kgLessons, 'colors');
+final kgShapeSource = _filterByBucket(kgShapeRaw.isNotEmpty ? kgShapeRaw : kgLessons, 'shapes');
+final kgMonsterSource = kgMonsterRaw.where((e) => _resolveBucketFromAny(e) == 'quiz').toList();
 
       if (!mounted) return;
       setState(() {
-        _adminPgColors = _parsePalette(colorRaw, isShape: false);
-        _adminPgShapes = _parsePalette(shapeRaw, isShape: true);
-        _adminPgQuizRounds = _parseQuizRounds(quizRaw);
+        _adminPgColors = _parsePalette(
+          pgColorSource,
+          expectedAgeGroup: 'pg',
+          isShape: false,
+          strictSubModule: pgColorRaw.isNotEmpty,
+        );
+        _adminPgShapes = _parsePalette(
+          pgShapeSource,
+          expectedAgeGroup: 'pg',
+          isShape: true,
+          strictSubModule: pgShapeRaw.isNotEmpty,
+        );
+        _adminPgQuizRounds = _parseQuizRounds(pgQuizSource, 'pg');
+        _adminKgColors = _parsePalette(
+          kgColorSource,
+          expectedAgeGroup: 'kg',
+          isShape: false,
+          strictSubModule: kgColorRaw.isNotEmpty,
+        );
+        _adminKgShapes = _parsePalette(
+          kgShapeSource,
+          expectedAgeGroup: 'kg',
+          isShape: true,
+          strictSubModule: kgShapeRaw.isNotEmpty,
+        );
+        _adminKgMonsterQuests = _parseMonsterQuests(kgMonsterSource, 'kg');
       });
     } catch (e) {
-      debugPrint('Shapes/Colors PG admin sync error: $e');
+      debugPrint('Shapes/Colors admin sync error: $e');
     }
   }
+  String _resolveBucket(Map<String, dynamic> raw) {
+  final type = (raw['itemType'] ?? raw['type'] ?? '').toString().toLowerCase().trim();
+  final sub = (raw['subModule'] ?? raw['sub_module'] ?? '').toString().toLowerCase().trim();
+  final id = (raw['id'] ?? '').toString().toLowerCase().trim();
 
-  Future<List<dynamic>> _safeFetch(
-    dynamic syncService,
+  if (type == 'quiz' || sub == 'quiz' || sub.contains('monster')) return 'quiz';
+  if (sub.contains('shape') || id.contains('_shape_')) return 'shapes';
+  return 'colors';
+}
+
+String _resolveBucketFromAny(dynamic item) {
+  final raw = _toAdminItemMap(item);
+  if (raw == null) return 'colors';
+  return _resolveBucket(raw);
+}
+
+List<dynamic> _filterByBucket(List<dynamic> items, String targetBucket) {
+  return items.where((e) => _resolveBucketFromAny(e) == targetBucket).toList();
+}
+bool _isQuizEntry(Map<String, dynamic> raw) {
+    final type = (raw['itemType'] ?? raw['type'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final sub = (raw['subModule'] ?? raw['sub_module'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    return type == 'quiz' || sub == 'quiz';
+  }
+
+  List<dynamic> _onlyLessons(List<dynamic> items) {
+    return items.where((e) {
+      final raw = _toAdminItemMap(e);
+      if (raw == null) return false;
+      return !_isQuizEntry(raw);
+    }).toList();
+  }
+  Future<List<dynamic>> _safeFetchAllAge(
+    AdminContentScan syncService,
+    String ageGroup,
+  ) async {
+    try {
+      return await syncService.fetchFilteredQuizItems(
+        moduleId: 'shapes_colors',
+        ageGroup: ageGroup,
+      );
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<List<dynamic>> _safeFetchSub(
+    AdminContentScan syncService,
     String ageGroup,
     String subModule,
   ) async {
     try {
-      final res = await syncService.fetchFilteredQuizItems(
-        moduleId: 'shapes_and_colors',
+      return await syncService.fetchFilteredQuizItems(
+        moduleId: 'shapes_colors',
         ageGroup: ageGroup,
         subModule: subModule,
       );
-      if (res is List) return res;
     } catch (_) {}
     return const [];
   }
 
   List<PaletteItem> _parsePalette(
     List<dynamic> rawItems, {
+    required String expectedAgeGroup,
     required bool isShape,
+    required bool strictSubModule,
   }) {
     final items = <PaletteItem>[];
-    for (final raw in rawItems) {
-      if (raw is Map<String, dynamic>) {
-        final nameEn = (raw['nameEn'] ?? raw['title'] ?? '').toString().trim();
-        final nameUr =
-            (raw['nameUr'] ?? raw['questionUr'] ?? nameEn).toString().trim();
-        if (nameEn.isEmpty && nameUr.isEmpty) continue;
-        items.add(
-          PaletteItem(
-            nameEn: nameEn.isEmpty ? nameUr : nameEn,
-            nameUr: nameUr.isEmpty ? nameEn : nameUr,
-            hintEn: (raw['hintEn'] ?? 'Admin PG item').toString(),
-            hintUr: (raw['hintUr'] ?? 'نیا آئٹم').toString(),
-            iconEmoji: (raw['emoji'] ?? (isShape ? '🔷' : '🎨')).toString(),
-            descriptionEn: (raw['descriptionEn'] ?? 'PG Content').toString(),
-            descriptionUr: (raw['descriptionUr'] ?? 'پلے گروپ مواد').toString(),
-            cardBgColor: const Color(0xFFFFF8E1),
-            cardBorderColor: const Color(0xFFFFE082),
-          ),
-        );
+    final seen = <String>{};
+
+    for (final entry in rawItems) {
+      final raw = _toAdminItemMap(entry);
+      if (raw == null) continue;
+      if (!_matchesAgeGroupTag(raw['ageGroup'], expectedAgeGroup)) continue;
+
+      final sub = (raw['subModule'] ?? '').toString().toLowerCase().trim();
+      final itemType = (raw['itemType'] ?? '').toString().toLowerCase().trim();
+      final isMainTag = sub == 'shapes_colors_main' || sub == 'main';
+
+      if (!strictSubModule && itemType == 'quiz' && !isMainTag) continue;
+      final bucket = _resolveBucket(raw);
+if (bucket == 'quiz') continue;
+if (strictSubModule) {
+  final expectedBucket = isShape ? 'shapes' : 'colors';
+  if (bucket != expectedBucket) continue;
+}
+
+      final titleEn = (raw['titleEn'] ?? '').toString().trim();
+      final titleUr = (raw['titleUr'] ?? '').toString().trim();
+      final qEn = (raw['questionEn'] ?? '').toString().trim();
+      final qUr = (raw['questionUr'] ?? '').toString().trim();
+      final correct = (raw['correctAnswer'] ?? '').toString().trim();
+
+      final text = '$titleEn $qEn $correct'.toLowerCase();
+      final looksLikeShape = sub.contains('shape') ||
+          text.contains('circle') ||
+          text.contains('square') ||
+          text.contains('triangle') ||
+          text.contains('star') ||
+          text.contains('rectangle') ||
+          text.contains('heart') ||
+          text.contains('oval') ||
+          text.contains('diamond') ||
+          text.contains('pentagon') ||
+          text.contains('hexagon') ||
+          text.contains('crescent') ||
+          text.contains('cross') ||
+          text.contains('octagon');
+
+      if (!strictSubModule && !isMainTag && sub.isNotEmpty) {
+        if (isShape != looksLikeShape) continue;
       }
+
+      final nameEn = (raw['nameEn'] ??
+              (correct.isNotEmpty
+                  ? correct
+                  : (titleEn.contains('—')
+                      ? titleEn.split('—').first.trim()
+                      : (qEn.contains('—')
+                          ? qEn.split('—').first.trim()
+                          : (titleEn.isNotEmpty ? titleEn : qEn)))))
+          .toString()
+          .trim();
+      final nameUr = (raw['nameUr'] ??
+              (titleUr.contains('—')
+                  ? titleUr.split('—').first.trim()
+                  : (qUr.contains('—')
+                      ? qUr.split('—').first.trim()
+                      : (titleUr.isNotEmpty ? titleUr : qUr))))
+          .toString()
+          .trim();
+
+      if (nameEn.isEmpty && nameUr.isEmpty) continue;
+      final dedupeKey = (nameEn.isNotEmpty ? nameEn : nameUr).toLowerCase();
+      if (!seen.add(dedupeKey)) continue;
+
+      final emojiFromField =
+          (raw['emoji'] ?? raw['imagePath'] ?? '').toString().trim();
+      final emoji =
+          emojiFromField.isNotEmpty ? emojiFromField : (isShape ? '🔷' : '🎨');
+
+      items.add(
+        PaletteItem(
+          nameEn: nameEn.isEmpty ? nameUr : nameEn,
+          nameUr: nameUr.isEmpty ? nameEn : nameUr,
+          hintEn: (raw['hintEn'] ?? (qEn.isNotEmpty ? qEn : 'Admin synced item'))
+              .toString(),
+          hintUr: (raw['hintUr'] ?? (qUr.isNotEmpty ? qUr : 'نیا آئٹم'))
+              .toString(),
+          iconEmoji: emoji,
+          descriptionEn: (raw['descriptionEn'] ??
+                  (titleEn.contains('—')
+                      ? titleEn.split('—').last.trim()
+                      : (qEn.contains('—')
+                          ? qEn.split('—').last.trim()
+                          : (isShape ? 'Shape Item' : 'Color Item'))))
+              .toString(),
+          descriptionUr: (raw['descriptionUr'] ??
+                  (titleUr.contains('—')
+                      ? titleUr.split('—').last.trim()
+                      : (qUr.contains('—')
+                          ? qUr.split('—').last.trim()
+                          : (isShape ? 'نئی شکل' : 'نیا رنگ'))))
+              .toString(),
+          cardBgColor: const Color(0xFFFFF8E1),
+          cardBorderColor: const Color(0xFFFFE082),
+        ),
+      );
     }
     return items;
   }
 
-  List<ChallengeQuestion> _parseQuizRounds(List<dynamic> rawItems) {
+  List<ChallengeQuestion> _parseQuizRounds(
+    List<dynamic> rawItems,
+    String expectedAgeGroup,
+  ) {
     final rounds = <ChallengeQuestion>[];
-    for (final raw in rawItems) {
-      if (raw is Map<String, dynamic>) {
-        final qEn = (raw['questionEn'] ?? raw['title'] ?? '').toString().trim();
-        final qUr =
-            (raw['questionUr'] ?? qEn).toString().trim();
-        final target = (raw['targetTitle'] ?? qEn).toString().trim();
-        if (qEn.isEmpty && target.isEmpty) continue;
-        rounds.add(
-          ChallengeQuestion(
-            questionEn: qEn.isEmpty ? 'Find $target' : qEn,
-            questionUr: qUr.isEmpty ? '$target تلاش کریں' : qUr,
-            phonics: (raw['phonics'] ?? 'PG Quiz').toString(),
-            targetTitle: target,
-            targetSub: (raw['targetSub'] ?? qUr).toString(),
-            targetIcon: Icons.star,
-            targetColor: const Color(0xFF006689),
-            correctOptionIndex: 0,
-            options: [
-              OptionCardData(
-                shapeLabel: 'MATCH',
-                nameEn: target,
-                nameUr: (raw['targetSub'] ?? qUr).toString(),
-                icon: Icons.star,
-                color: const Color(0xFF006689),
-              ),
-              const OptionCardData(
-                shapeLabel: 'OPTION',
-                nameEn: 'Blue Square',
-                nameUr: 'نیلا مربع',
-                icon: Icons.square,
-                color: Color(0xFF006689),
-              ),
-              const OptionCardData(
-                shapeLabel: 'OPTION',
-                nameEn: 'Red Circle',
-                nameUr: 'سرخ دائرہ',
-                icon: Icons.circle,
-                color: Color(0xFFBA1A1A),
-              ),
-            ],
-          ),
-        );
-      }
+    for (final entry in rawItems) {
+      final raw = _toAdminItemMap(entry);
+      if (raw == null) continue;
+      if (!_matchesAgeGroupTag(raw['ageGroup'], expectedAgeGroup)) continue;
+
+      final itemType = (raw['itemType'] ?? '').toString().toLowerCase().trim();
+      final sub = (raw['subModule'] ?? '').toString().toLowerCase().trim();
+      if (itemType == 'quiz' || sub == 'quiz') continue;
+
+      final qEn = (raw['questionEn'] ?? raw['titleEn'] ?? '').toString().trim();
+      final qUr = (raw['questionUr'] ?? raw['titleUr'] ?? qEn).toString().trim();
+      final correct = (raw['correctAnswer'] ?? qEn).toString().trim();
+      if (qEn.isEmpty && correct.isEmpty) continue;
+
+      final rawOpts = raw['options'];
+      final List<String> opts = rawOpts is List
+          ? rawOpts
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+          : const [];
+
+      final optLabels = opts.length >= 3
+          ? opts.take(3).toList()
+          : [
+              correct.isNotEmpty ? correct : 'Match Item',
+              'Blue Square',
+              'Red Circle',
+            ];
+
+      final correctIdx = math.max(
+        0,
+        optLabels.indexWhere((o) => o.toLowerCase() == correct.toLowerCase()),
+      );
+
+      rounds.add(
+        ChallengeQuestion(
+          questionEn: qEn.isEmpty ? 'Find $correct' : qEn,
+          questionUr: qUr.isEmpty ? '$correct تلاش کریں' : qUr,
+          phonics: (raw['phonics'] ?? 'Admin Quiz').toString(),
+          targetTitle: correct.isNotEmpty ? correct : optLabels.first,
+          targetSub: qUr,
+          targetIcon: Icons.star,
+          targetColor: const Color(0xFF006689),
+          correctOptionIndex: correctIdx,
+          options: List.generate(optLabels.length, (i) {
+            final label = optLabels[i];
+            return OptionCardData(
+              shapeLabel: 'SHAPE ${i + 1}',
+              nameEn: label,
+              nameUr: label,
+              icon: i == 0 ? Icons.star : (i == 1 ? Icons.square : Icons.circle),
+              color: i == 0
+                  ? const Color(0xFF006689)
+                  : (i == 1 ? const Color(0xFF006D39) : const Color(0xFFBA1A1A)),
+            );
+          }),
+        ),
+      );
     }
     return rounds;
+  }
+
+  List<MonsterQuest> _parseMonsterQuests(
+    List<dynamic> rawItems,
+    String expectedAgeGroup,
+  ) {
+    final quests = <MonsterQuest>[];
+    for (final entry in rawItems) {
+      final raw = _toAdminItemMap(entry);
+      if (raw == null) continue;
+      if (!_matchesAgeGroupTag(raw['ageGroup'], expectedAgeGroup)) continue;
+
+      final sub = (raw['subModule'] ?? '').toString().toLowerCase().trim();
+      final itemType = (raw['itemType'] ?? '').toString().toLowerCase().trim();
+      if (!sub.contains('monster') && itemType != 'quiz') continue;
+
+      final id = (raw['id'] ?? raw['correctAnswer'] ?? '').toString().trim();
+      final nameEn =
+          (raw['questionEn'] ?? raw['titleEn'] ?? id).toString().trim();
+      final nameUr =
+          (raw['questionUr'] ?? raw['titleUr'] ?? nameEn).toString().trim();
+      if (id.isEmpty && nameEn.isEmpty) continue;
+
+      final emoji = (raw['emoji'] ?? raw['imagePath'] ?? '⭐').toString().trim();
+      quests.add(
+        MonsterQuest(
+          id: id.isEmpty ? nameEn.toLowerCase().replaceAll(' ', '_') : id,
+          nameEn: nameEn.isEmpty ? nameUr : nameEn,
+          nameUr: nameUr.isEmpty ? nameEn : nameUr,
+          emoji: emoji.isEmpty ? '⭐' : emoji,
+          color: const Color(0xFF006689),
+        ),
+      );
+    }
+    return quests;
   }
 
   void _initTts() async {
@@ -597,6 +852,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
     flutterTts.stop();
     super.dispose();
   }
@@ -619,6 +875,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
             childAge: widget.childAge,
             childClass: widget.childClass,
             canEarnStars: _canEarnInCurrentSection,
+            extraQuests: _adminKgMonsterQuests,
           ),
         ),
       );
@@ -743,6 +1000,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
   Widget build(BuildContext context) {
     final activeColors = _activeColors;
     final activeShapes = _activeShapes;
+    final kgQuestTotal = 6 + _adminKgMonsterQuests.length;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -907,7 +1165,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                 children: [
                   _buildAgeSwitcherBar(),
                   const SizedBox(height: 16),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -936,11 +1193,9 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Text(
-                          isKindergartenMode
-                              ? (isUrduLanguage ? 'مرحلہ ۲' : 'Stage 2')
-                              : (isUrduLanguage
-                                  ? '${activeColors.length} رنگ'
-                                  : '${activeColors.length} Colors'),
+                          isUrduLanguage
+                              ? '${activeColors.length} رنگ'
+                              : '${activeColors.length} Colors',
                           style: const TextStyle(
                             fontFamily: 'Rubik',
                             fontSize: 11,
@@ -952,7 +1207,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -1033,15 +1287,19 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        item.nameEn,
-                                        style: const TextStyle(
-                                          fontFamily: 'Rubik',
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF1B1C19),
+                                      Expanded(
+                                        child: Text(
+                                          item.nameEn,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Rubik',
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF1B1C19),
+                                          ),
                                         ),
                                       ),
+                                      const SizedBox(width: 4),
                                       Text(
                                         item.nameUr,
                                         style: const TextStyle(
@@ -1057,6 +1315,8 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                     isUrduLanguage
                                         ? item.descriptionUr
                                         : item.descriptionEn,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontFamily: 'Nunito Sans',
                                       fontSize: 10,
@@ -1073,7 +1333,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
-
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -1102,13 +1361,9 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Text(
-                          isKindergartenMode
-                              ? (isUrduLanguage
-                                  ? 'جیومیٹری پلے'
-                                  : 'Geometry Play')
-                              : (isUrduLanguage
-                                  ? '${activeShapes.length} اشکال'
-                                  : '${activeShapes.length} Shapes'),
+                          isUrduLanguage
+                              ? '${activeShapes.length} اشکال'
+                              : '${activeShapes.length} Shapes',
                           style: const TextStyle(
                             fontFamily: 'Rubik',
                             fontSize: 11,
@@ -1120,7 +1375,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -1201,15 +1455,19 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        item.nameEn,
-                                        style: const TextStyle(
-                                          fontFamily: 'Rubik',
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFF1B1C19),
+                                      Expanded(
+                                        child: Text(
+                                          item.nameEn,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Rubik',
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF1B1C19),
+                                          ),
                                         ),
                                       ),
+                                      const SizedBox(width: 4),
                                       Text(
                                         item.nameUr,
                                         style: const TextStyle(
@@ -1225,6 +1483,8 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                     isUrduLanguage
                                         ? item.descriptionUr
                                         : item.descriptionEn,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontFamily: 'Nunito Sans',
                                       fontSize: 10,
@@ -1241,7 +1501,6 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                     },
                   ),
                   const SizedBox(height: 20),
-
                   GestureDetector(
                     onTap: _openQuizScreen,
                     child: Container(
@@ -1276,7 +1535,7 @@ class _ShapesAndColorsScreenState extends State<ShapesAndColorsScreen> {
                                 ),
                                 child: Text(
                                   isKindergartenMode
-                                      ? 'Puzzle Builder • 6 Quests'
+                                      ? 'Puzzle Builder • $kgQuestTotal Quests'
                                       : 'Mini-Game • ${5 + _adminPgQuizRounds.length} Rounds',
                                   style: TextStyle(
                                     fontFamily: 'Rubik',
@@ -2007,7 +2266,6 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -2099,7 +2357,6 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   GestureDetector(
                     onTap: _speakQuestion,
                     child: Container(
@@ -2255,7 +2512,6 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Column(
                     children: List.generate(q.options.length, (index) {
                       final opt = q.options[index];
@@ -2383,7 +2639,6 @@ class _MatchChallengeScreenState extends State<MatchChallengeScreen> {
                     }),
                   ),
                   const SizedBox(height: 10),
-
                   if (isCorrectSelected) ...[
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -2590,6 +2845,7 @@ class FeedTheMonsterScreen extends StatefulWidget {
   final dynamic childAge;
   final String? childClass;
   final bool? canEarnStars;
+  final List<MonsterQuest>? extraQuests;
 
   const FeedTheMonsterScreen({
     Key? key,
@@ -2597,6 +2853,7 @@ class FeedTheMonsterScreen extends StatefulWidget {
     this.childAge,
     this.childClass,
     this.canEarnStars,
+    this.extraQuests,
   }) : super(key: key);
 
   @override
@@ -2613,7 +2870,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
   late bool _canEarnStars;
   final Set<String> _awardedQuests = <String>{};
 
-  final List<MonsterQuest> quests = const [
+  final List<MonsterQuest> _baseQuests = const [
     MonsterQuest(
       id: 'red_circle',
       nameEn: 'Red Circle',
@@ -2658,50 +2915,18 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
     ),
   ];
 
-  final List<MonsterQuest> allPoolShapes = const [
-    MonsterQuest(
-      id: 'red_circle',
-      nameEn: 'Red Circle',
-      nameUr: 'سرخ دائرہ',
-      emoji: '🔴',
-      color: Color(0xFFBA1A1A),
-    ),
-    MonsterQuest(
-      id: 'blue_square',
-      nameEn: 'Blue Square',
-      nameUr: 'نیلا مربع',
-      emoji: '🟦',
-      color: Color(0xFF006689),
-    ),
-    MonsterQuest(
-      id: 'yellow_star',
-      nameEn: 'Yellow Star',
-      nameUr: 'پیلا ستارہ',
-      emoji: '⭐',
-      color: Color(0xFFFFB958),
-    ),
-    MonsterQuest(
-      id: 'green_triangle',
-      nameEn: 'Green Triangle',
-      nameUr: 'سبز مثلث',
-      emoji: '🔺',
-      color: Color(0xFF006D39),
-    ),
-    MonsterQuest(
-      id: 'pink_heart',
-      nameEn: 'Pink Heart',
-      nameUr: 'گلابی دل',
-      emoji: '💖',
-      color: Color(0xFFD81B60),
-    ),
-    MonsterQuest(
-      id: 'purple_oval',
-      nameEn: 'Purple Oval',
-      nameUr: 'جامنی بیضوی',
-      emoji: '🟣',
-      color: Color(0xFF7B1FA2),
-    ),
-  ];
+  List<MonsterQuest> get quests => [
+        ..._baseQuests,
+        if (widget.extraQuests != null) ...widget.extraQuests!,
+      ];
+
+  List<MonsterQuest> get allPoolShapes {
+    final map = <String, MonsterQuest>{};
+    for (final q in quests) {
+      map[q.id] = q;
+    }
+    return map.values.toList();
+  }
 
   @override
   void initState() {
@@ -2777,7 +3002,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
   }
 
   void _speakMonsterPrompt() {
-    MonsterQuest current = quests[questIndex];
+    MonsterQuest current = quests[questIndex % quests.length];
     String text = isUrduLanguage
         ? "مجھے ایک ${current.nameUr} کھلائیں! بڑا مزیدار!"
         : "Feed me a ${current.nameEn}! Yummy!";
@@ -2785,7 +3010,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
   }
 
   void _feedMonster(String shapeId) {
-    MonsterQuest current = quests[questIndex];
+    MonsterQuest current = quests[questIndex % quests.length];
     bool isCorrect = (shapeId == current.id);
     bool shouldAward =
         isCorrect && _canEarnStars && !_awardedQuests.contains(current.id);
@@ -2823,7 +3048,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
   }
 
   List<MonsterQuest> _getCurrentDockOptions() {
-    MonsterQuest currentTarget = quests[questIndex];
+    MonsterQuest currentTarget = quests[questIndex % quests.length];
     List<MonsterQuest> options = [currentTarget];
 
     for (var shape in allPoolShapes) {
@@ -2837,7 +3062,9 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    MonsterQuest currentQuest = quests[questIndex];
+    final totalQuests = quests.length;
+    final safeIdx = questIndex % totalQuests;
+    MonsterQuest currentQuest = quests[safeIdx];
     List<MonsterQuest> currentDock = _getCurrentDockOptions();
     MonsterQuest? droppedItem = droppedShapeId != null
         ? allPoolShapes.firstWhere(
@@ -3042,7 +3269,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -3081,8 +3307,8 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                     ),
                                     Text(
                                       isUrduLanguage
-                                          ? '${questIndex + 1} از ۶ ٹریٹس کھلائے'
-                                          : '${questIndex + 1} of 6 Treats Fed',
+                                          ? '${safeIdx + 1} از $totalQuests ٹریٹس کھلائے'
+                                          : '${safeIdx + 1} of $totalQuests Treats Fed',
                                       style: const TextStyle(
                                         fontFamily: 'Nunito Sans',
                                         fontSize: 12,
@@ -3103,7 +3329,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Text(
-                                '🌟 Quest ${questIndex + 1} of 6',
+                                '🌟 Quest ${safeIdx + 1} of $totalQuests',
                                 style: const TextStyle(
                                   fontFamily: 'Rubik',
                                   fontSize: 11,
@@ -3127,7 +3353,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                               children: [
                                 FractionallySizedBox(
                                   alignment: Alignment.centerLeft,
-                                  widthFactor: (questIndex + 1) / 6,
+                                  widthFactor: (safeIdx + 1) / totalQuests,
                                   child: Container(
                                     decoration: const BoxDecoration(
                                       gradient: LinearGradient(
@@ -3142,7 +3368,7 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                                 ),
                                 Center(
                                   child: Text(
-                                    '${(((questIndex + 1) / 6) * 100).toInt()}%',
+                                    '${(((safeIdx + 1) / totalQuests) * 100).toInt()}%',
                                     style: const TextStyle(
                                       fontFamily: 'Rubik',
                                       fontSize: 12,
@@ -3159,7 +3385,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -3290,7 +3515,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -3398,7 +3622,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3452,7 +3675,6 @@ class _FeedTheMonsterScreenState extends State<FeedTheMonsterScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-
                   if (isFedSuccess) ...[
                     Container(
                       padding: const EdgeInsets.all(16),

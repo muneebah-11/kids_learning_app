@@ -122,7 +122,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
   int round = 1;
   int maxRounds = 5;
   int starCount = 0;
-  int progressPercent = 0;
+  int progressPercent = 20;
   bool isProcessing = false;
   bool hintUsed = false;
   int? disabledOptionIndex;
@@ -259,6 +259,10 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     childProfileMode =
         _resolveCountingModeFromAge(widget.childAge, widget.childClass);
     currentMode = childProfileMode;
+    maxRounds = currentMode == 'KG' ? kgQuestions.length : pgQuestions.length;
+    progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
+
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _loadInitialStars();
     _initTts();
     _syncAdminQuizItems();
@@ -272,6 +276,12 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted || isProcessing) return;
+    _syncAdminQuizItems();
+    _loadInitialStars();
   }
 
   String _toUrduDigits(int n) {
@@ -295,17 +305,20 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     final expectedAgeGroup = modeSnapshot == 'KG' ? '4-5' : '3-4';
     try {
       final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
-        moduleId: 'math_numbers',
+        moduleId: 'math',
         ageGroup: expectedAgeGroup,
         subModule: 'find_numbers_quiz',
         itemType: 'quiz',
+        strictSubModule: false,
+        strictItemType: false,
       );
       if (!mounted) return;
 
       final filteredItems = rawItems.where((item) {
+        if (item.isDeleted) return false;
         final itemType =
             (item as dynamic).itemType?.toString().toLowerCase() ?? 'quiz';
-        if (itemType != 'quiz') return false;
+        if (itemType.isNotEmpty && itemType != 'quiz') return false;
         try {
           final itemAge = _normalizeQuizAgeGroup(
             (item as dynamic).ageGroup,
@@ -322,6 +335,12 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           setState(() {
             pgQuestions = List<QuestionPG>.from(_basePgQuestions);
             maxRounds = pgQuestions.length;
+            currentQuestionIndex = 0;
+            round = 1;
+            filledSequenceAnswer = null;
+            disabledOptionIndex = null;
+            hintUsed = false;
+            progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
           });
           return;
         }
@@ -332,9 +351,15 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
               .map((o) => int.tryParse(o.trim()))
               .whereType<int>()
               .toList();
-          final finalOpts = opts.length >= 4
-              ? opts.take(4).toList()
-              : [target, (target + 2) % 10 + 1, (target + 4) % 10 + 1, (target + 6) % 10 + 1];
+          if (!opts.contains(target)) {
+            opts.insert(0, target);
+          }
+          final fallbackPool = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+          for (final candidate in fallbackPool) {
+            if (opts.length >= 4) break;
+            if (!opts.contains(candidate)) opts.add(candidate);
+          }
+          final finalOpts = opts.take(4).toList();
           return QuestionPG(
             target: target,
             targetUrdu: _toUrduDigits(target),
@@ -348,6 +373,9 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           maxRounds = pgQuestions.length;
           currentQuestionIndex = 0;
           round = 1;
+          filledSequenceAnswer = null;
+          disabledOptionIndex = null;
+          hintUsed = false;
           progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
         });
       } else {
@@ -355,6 +383,12 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           setState(() {
             kgQuestions = List<QuestionKG>.from(_baseKgQuestions);
             maxRounds = kgQuestions.length;
+            currentQuestionIndex = 0;
+            round = 1;
+            filledSequenceAnswer = null;
+            disabledOptionIndex = null;
+            hintUsed = false;
+            progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
           });
           return;
         }
@@ -365,18 +399,43 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
               .map((o) => int.tryParse(o.trim()))
               .whereType<int>()
               .toList();
-          final finalOpts = opts.length >= 4
-              ? opts.take(4).toList()
-              : [answer, answer + 2, answer - 1, answer + 4];
-          final seq = [
-            '${answer - 2}',
-            '${answer - 1}',
-            '?',
-            '${answer + 1}',
+          if (!opts.contains(answer)) {
+            opts.insert(0, answer);
+          }
+          final fallbackPool = [
+            answer + 1,
+            answer - 1,
+            answer + 2,
+            answer - 2,
+            answer + 3,
           ];
+          for (final candidate in fallbackPool) {
+            if (opts.length >= 4) break;
+            if (candidate >= 0 && !opts.contains(candidate)) {
+              opts.add(candidate);
+            }
+          }
+          final finalOpts = opts.take(4).toList();
+
+          final rawSeq = adminItem.questionEn
+              .split(',')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+          final hasValidSeq = rawSeq.length == 4 && rawSeq.contains('?');
+          final seq = hasValidSeq
+              ? rawSeq
+              : [
+                  '${max(0, answer - 2)}',
+                  '${max(0, answer - 1)}',
+                  '?',
+                  '${answer + 1}',
+                ];
+          final missingIdx = hasValidSeq ? rawSeq.indexOf('?') : 2;
+
           return QuestionKG(
             sequence: seq,
-            missingIndex: 2,
+            missingIndex: missingIdx,
             answer: answer,
             answerUrdu: _toUrduDigits(answer),
             options: finalOpts,
@@ -389,6 +448,9 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
           maxRounds = kgQuestions.length;
           currentQuestionIndex = 0;
           round = 1;
+          filledSequenceAnswer = null;
+          disabledOptionIndex = null;
+          hintUsed = false;
           progressPercent = ((1 / maxRounds) * 100).round().clamp(0, 100);
         });
       }
@@ -425,6 +487,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
     flutterTts.stop();
     _pipPulseController.dispose();
     _cardShakeController.dispose();
@@ -484,15 +547,15 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   void _speakCurrentQuestion() {
     if (currentMode == 'PG') {
-      var q = pgQuestions[currentQuestionIndex % pgQuestions.length];
-      String msg = isUrdu
+      final q = pgQuestions[currentQuestionIndex % pgQuestions.length];
+      final String msg = isUrdu
           ? 'سنیں: نمبر ${q.targetUrdu}'
           : 'Listen and tap number ${q.target}!';
       _speak(msg);
       _showToast('🔊 $msg',
           bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
     } else {
-      String msg = isUrdu ? 'معمہ حل کریں!' : 'Which number comes next?';
+      final String msg = isUrdu ? 'معمہ حل کریں!' : 'Which number comes next?';
       _speak(msg);
       _showToast('🔊 $msg',
           bg: const Color(0xFFFFDDB6), text: const Color(0xFF2A1800));
@@ -539,7 +602,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
               childId: childId,
               childName: 'Child',
               ageGroup: currentMode == 'KG' ? '4-5' : '3-4',
-              moduleId: 'math_numbers',
+              moduleId: 'math',
               itemId: 'quiz_${ageSuffix}_r$round',
               stars: 1,
               subjectKey: 'math',
@@ -557,12 +620,17 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       if (!mounted) return;
       _triggerSparkleBurst();
 
-      String praise = awardStars
+      final String praise = awardStars
           ? (isUrdu ? 'شاباش! بہت خوب!' : 'Awesome job! +1 Star!')
-          : (isUrdu ? 'بہت خوب!' : 'Nice work!');
+          : (isUrdu
+              ? 'درست! (صرف اپنے سیکشن میں ستارے ملتے ہیں)'
+              : 'Correct! (Stars are earned in your own age section)');
       _speak(praise);
-      _showToast('⭐ $praise',
-          bg: const Color(0xFF006D39), text: Colors.white);
+      _showToast(
+        awardStars ? '⭐ $praise' : '✅ $praise',
+        bg: awardStars ? const Color(0xFF006D39) : const Color(0xFF006689),
+        text: Colors.white,
+      );
 
       Future.delayed(const Duration(milliseconds: 1300), () {
         if (mounted) {
@@ -575,7 +643,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       });
     } else {
       _cardShakeController.forward(from: 0.0);
-      String retryMsg =
+      final String retryMsg =
           isUrdu ? 'دوبارہ کوشش کریں!' : 'Try again, little explorer!';
       _speak(retryMsg);
       _showToast('💛 $retryMsg',
@@ -601,7 +669,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
     });
 
     if (currentMode == 'PG') {
-      var q = pgQuestions[currentQuestionIndex % pgQuestions.length];
+      final q = pgQuestions[currentQuestionIndex % pgQuestions.length];
       for (int i = 0; i < q.options.length; i++) {
         if (q.options[i] != q.target) {
           setState(() {
@@ -611,7 +679,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
         }
       }
     } else {
-      var q = kgQuestions[currentQuestionIndex % kgQuestions.length];
+      final q = kgQuestions[currentQuestionIndex % kgQuestions.length];
       for (int i = 0; i < q.options.length; i++) {
         if (q.options[i] != q.answer) {
           setState(() {
@@ -622,7 +690,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
       }
     }
 
-    String hintMsg =
+    final String hintMsg =
         isUrdu ? 'ایک غلط آپشن ہٹا دیا گیا!' : 'Look closely, one choice removed!';
     _speak(hintMsg);
     _showToast('💡 $hintMsg',
@@ -631,7 +699,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   void _skipQuestion() {
     if (isProcessing) return;
-    String msg = isUrdu ? 'اگلا سوال پیش ہے!' : 'Moving to next round!';
+    final String msg = isUrdu ? 'اگلا سوال پیش ہے!' : 'Moving to next round!';
     _speak(msg);
     _showToast('⏭ $msg',
         bg: const Color(0xFFE4E2DD), text: const Color(0xFF1B1C19));
@@ -640,7 +708,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   @override
   Widget build(BuildContext context) {
-    double progressPct = (round / maxRounds);
+    final double progressPct = (round / maxRounds).clamp(0.0, 1.0);
 
     return Scaffold(
       backgroundColor: const Color(0xFFFBF9F3),
@@ -888,6 +956,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                               .clamp(0, 100);
                                       disabledOptionIndex = null;
                                       hintUsed = false;
+                                      filledSequenceAnswer = null;
                                     });
                                     _syncAdminQuizItems();
                                   },
@@ -946,6 +1015,7 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                                               .clamp(0, 100);
                                       disabledOptionIndex = null;
                                       hintUsed = false;
+                                      filledSequenceAnswer = null;
                                     });
                                     _syncAdminQuizItems();
                                   },
@@ -1262,8 +1332,8 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
 
   Widget _buildDynamicQuizStage() {
     if (currentMode == 'PG') {
-      var q = pgQuestions[currentQuestionIndex % pgQuestions.length];
-      var displayedOptions = isUrdu ? q.optionsUrdu : q.options;
+      final q = pgQuestions[currentQuestionIndex % pgQuestions.length];
+      final displayedOptions = isUrdu ? q.optionsUrdu : q.options;
 
       return GridView.builder(
         shrinkWrap: true,
@@ -1276,10 +1346,10 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
         ),
         itemCount: displayedOptions.length,
         itemBuilder: (context, idx) {
-          bool isDisabled = disabledOptionIndex == idx;
-          var accent = cardBadgeAccents[idx % cardBadgeAccents.length];
-          bool isCorrect = q.options[idx] == q.target;
-          Color boxColor = sequenceBoxColors[idx % sequenceBoxColors.length];
+          final bool isDisabled = disabledOptionIndex == idx;
+          final accent = cardBadgeAccents[idx % cardBadgeAccents.length];
+          final bool isCorrect = q.options[idx] == q.target;
+          final Color boxColor = sequenceBoxColors[idx % sequenceBoxColors.length];
 
           return Opacity(
             opacity: isDisabled ? 0.3 : 1.0,
@@ -1338,8 +1408,8 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
         },
       );
     } else {
-      var q = kgQuestions[currentQuestionIndex % kgQuestions.length];
-      var displayedOptions = isUrdu ? q.optionsUrdu : q.options;
+      final q = kgQuestions[currentQuestionIndex % kgQuestions.length];
+      final displayedOptions = isUrdu ? q.optionsUrdu : q.options;
 
       return Column(
         children: [
@@ -1380,8 +1450,8 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: List.generate(q.sequence.length, (idx) {
-                    bool isMissingSlot = idx == q.missingIndex;
-                    Color seqColor =
+                    final bool isMissingSlot = idx == q.missingIndex;
+                    final Color seqColor =
                         sequenceBoxColors[idx % sequenceBoxColors.length];
                     return Row(
                       children: [
@@ -1452,9 +1522,9 @@ class _FindNumbersQuizScreenState extends State<FindNumbersQuizScreen>
             ),
             itemCount: displayedOptions.length,
             itemBuilder: (context, idx) {
-              bool isDisabled = disabledOptionIndex == idx;
-              bool isCorrect = q.options[idx] == q.answer;
-              Color gridBoxColor =
+              final bool isDisabled = disabledOptionIndex == idx;
+              final bool isCorrect = q.options[idx] == q.answer;
+              final Color gridBoxColor =
                   sequenceBoxColors[idx % sequenceBoxColors.length];
 
               return Opacity(

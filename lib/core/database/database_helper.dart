@@ -390,7 +390,6 @@ class DatabaseHelper {
     if (oldVersion < 2) {
       await _ensureUserProgressColumns(db);
     }
-
     if (oldVersion < 3) {
       await db.insert(
         'app_session',
@@ -398,7 +397,6 @@ class DatabaseHelper {
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     }
-
     if (oldVersion < 4) {
       await _ensureUserProgressColumns(db);
       final today = todayDateKey();
@@ -407,11 +405,9 @@ class DatabaseHelper {
         [today],
       );
     }
-
     if (oldVersion < 5) {
       await _createFeedbackAndSettingsTables(db);
     }
-
     if (oldVersion < 6) {
       await _ensureUserProgressColumns(db);
       await _createFeedbackAndSettingsTables(db);
@@ -421,13 +417,11 @@ class DatabaseHelper {
         [today],
       );
     }
-
     if (oldVersion < 7) {
       await _ensureCoreTables(db);
       await _ensureUserProgressColumns(db);
       await _createFeedbackAndSettingsTables(db);
     }
-
     if (oldVersion < 8) {
       await _ensureChildrenEmailColumn(db);
       await _ensureAppSessionEmailColumn(db);
@@ -496,7 +490,7 @@ class DatabaseHelper {
     return null;
   }
 
-  Future getParentByEmail(String email) async {
+  Future? getParentByEmail(String email) async {
     final db = await database;
     await _ensureCoreTables(db);
     final rows = await db.query(
@@ -1023,12 +1017,10 @@ class DatabaseHelper {
       final prevDone = (row['completed_lessons'] as int?) ?? 0;
       final prevMins = (row['minutes_spent'] as int?) ?? 0;
 
-      final nextStars = safeStars > prevStars ? safeStars : prevStars;
-      final nextDone = safeDone > prevDone ? safeDone : prevDone;
-      final nextMins = safeMins > prevMins ? safeMins : prevMins;
-
-      final addedStars = nextStars > prevStars ? (nextStars - prevStars) : 0;
-      final addedLessons = nextDone > prevDone ? (nextDone - prevDone) : 0;
+      // Cumulative update so every completed activity adds stars instead of overwriting.
+      final nextStars = prevStars + safeStars;
+      final nextDone = prevDone + safeDone;
+      final nextMins = prevMins + safeMins;
 
       await db.update(
         'user_progress',
@@ -1049,8 +1041,8 @@ class DatabaseHelper {
           childId: targetChildId,
           moduleName: moduleName,
           normalizedSubject: normalizedSubject,
-          starsDelta: addedStars,
-          lessonsDelta: addedLessons,
+          starsDelta: safeStars,
+          lessonsDelta: safeDone,
           progressDate: targetDate,
           sectionGrade: childStage,
         ));

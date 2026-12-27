@@ -108,6 +108,29 @@ String _normalizeDragDropAgeGroup(dynamic rawAgeGroup, {required String fallback
   return fallbackMode == 'KG' ? '4-5' : '3-4';
 }
 
+String _resolveDragDropEmoji(String text, {required String mode}) {
+  final t = text.toLowerCase();
+  if (t.contains('penguin')) return '🐧';
+  if (t.contains('rocket')) return '🚀';
+  if (t.contains('flower') || t.contains('spring')) return '🌸';
+  if (t.contains('apple')) return '🍎';
+  if (t.contains('star')) return '⭐';
+  if (t.contains('balloon')) return '🎈';
+  if (t.contains('duck')) return '🐥';
+  if (t.contains('berr') || t.contains('straw')) return '🍓';
+  if (t.contains('car')) return '🚗';
+  if (t.contains('cat')) return '🐱';
+  if (t.contains('dog')) return '🐶';
+  if (t.contains('ball')) return '⚽';
+  if (t.contains('fish')) return '🐠';
+  if (t.contains('bird')) return '🐦';
+  if (t.contains('heart')) return '💛';
+  if (t.contains('tree')) return '🌳';
+  if (t.contains('book')) return '📚';
+  if (t.contains('gem') || t.contains('diamond')) return '💎';
+  return mode == 'KG' ? '⭐' : '🍎';
+}
+
 class ChallengeData {
   final int target;
   final int poolSize;
@@ -198,9 +221,16 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
     childAllowedMode =
         _resolveDragDropModeFromAge(widget.childAge, widget.childClass);
     currentMode = childAllowedMode;
+    AdminContentScan.instance.syncRevision.addListener(_onSyncRevisionChanged);
     _initTts();
     _loadInitialStars();
     _loadChallenge();
+    _syncAdminChallenges();
+  }
+
+  void _onSyncRevisionChanged() {
+    if (!mounted) return;
+    _loadInitialStars();
     _syncAdminChallenges();
   }
 
@@ -211,13 +241,16 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
 
     try {
       final rawItems = await AdminContentScan.instance.fetchFilteredQuizItems(
-        moduleId: 'math_numbers',
+        moduleId: 'math',
         ageGroup: expectedAgeGroup,
         subModule: 'drag_drop_counting',
+        strictSubModule: false,
+        strictItemType: false,
       );
       if (!mounted) return;
 
       final filteredItems = rawItems.where((item) {
+        if (item.isDeleted) return false;
         try {
           final itemAge = _normalizeDragDropAgeGroup(
             (item as dynamic).ageGroup,
@@ -232,44 +265,34 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
       if (filteredItems.isEmpty) {
         setState(() {
           challenges[modeSnapshot] = List<ChallengeData>.from(baseList);
+          challengeIndex[modeSnapshot] = 0;
           _loadChallenge();
         });
         return;
       }
 
       final extraChallenges = filteredItems.map((adminItem) {
-        final parsedTarget = int.tryParse(adminItem.correctAnswer.trim()) ?? 5;
-        final safeTarget = parsedTarget.clamp(1, 20);
-        final key = adminItem.id.trim().toLowerCase();
-        String emoji = '🍎';
-        String resolvedKey = 'apple';
-        if (key.contains('star')) {
-          emoji = '⭐';
-          resolvedKey = 'star';
-        } else if (key.contains('balloon')) {
-          emoji = '🎈';
-          resolvedKey = 'balloon';
-        } else if (key.contains('flower')) {
-          emoji = '🌸';
-          resolvedKey = 'flower';
-        } else if (key.contains('berry') || key.contains('straw')) {
-          emoji = '🍓';
-          resolvedKey = 'strawberry';
-        } else if (key.contains('gem')) {
-          emoji = '💎';
-          resolvedKey = 'gem';
-        }
+        final parsedTarget = int.tryParse(adminItem.correctAnswer.trim()) ??
+            (modeSnapshot == 'KG' ? 12 : 5);
+        final maxAllowed = modeSnapshot == 'PG' ? 10 : 20;
+        final safeTarget = parsedTarget.clamp(1, maxAllowed);
+        final combinedText = '${adminItem.questionEn} ${adminItem.id}';
+        final emoji = _resolveDragDropEmoji(combinedText, mode: modeSnapshot);
+        final resolvedKey = 'admin_${adminItem.id.trim().toLowerCase()}';
 
-        if (adminItem.questionEn.isNotEmpty) {
-          itemNames['en']![resolvedKey] = adminItem.questionEn;
-        }
-        if (adminItem.questionUr.isNotEmpty) {
-          itemNames['ur']![resolvedKey] = adminItem.questionUr;
-        }
+        final labelEn = adminItem.questionEn.trim().isNotEmpty
+            ? adminItem.questionEn.trim()
+            : '$safeTarget Items';
+        final labelUr = adminItem.questionUr.trim().isNotEmpty
+            ? adminItem.questionUr.trim()
+            : '$safeTarget اشیاء';
+
+        itemNames['en']![resolvedKey] = labelEn;
+        itemNames['ur']![resolvedKey] = labelUr;
 
         return ChallengeData(
           target: safeTarget,
-          poolSize: (safeTarget + 4).clamp(safeTarget + 1, 22),
+          poolSize: (safeTarget + 4).clamp(safeTarget + 1, 24),
           emoji: emoji,
           key: resolvedKey,
         );
@@ -278,6 +301,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
       if (!mounted) return;
       setState(() {
         challenges[modeSnapshot] = [...extraChallenges, ...baseList];
+        challengeIndex[modeSnapshot] = 0;
         _loadChallenge();
       });
     } catch (e) {
@@ -317,6 +341,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
 
   @override
   void dispose() {
+    AdminContentScan.instance.syncRevision.removeListener(_onSyncRevisionChanged);
     flutterTts.stop();
     super.dispose();
   }
@@ -356,6 +381,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
       final bool earnedForOwnSection = _canEarnStarsInCurrentMode;
 
       if (earnedForOwnSection) {
+        final int previousStars = starsCount;
         try {
           await app_db.DatabaseHelper.instance.database;
           final int childId = await app_db.DatabaseHelper.instance
@@ -381,7 +407,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
               childId: childId,
               childName: 'Child',
               ageGroup: currentMode == 'PG' ? '3-4' : '4-5',
-              moduleId: 'math_numbers',
+              moduleId: 'math',
               itemId: 'drag_drop_${currentMode.toLowerCase()}_${activeChallenge.key}',
               stars: 1,
               subjectKey: 'math',
@@ -393,13 +419,21 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
           );
           final updatedReport =
               await app_db.DatabaseHelper.instance.getReportForChild(childId);
+          final int nextStars = updatedReport.totalStars > previousStars
+              ? updatedReport.totalStars
+              : previousStars + 1;
           if (mounted) {
             setState(() {
-              starsCount = updatedReport.totalStars;
+              starsCount = nextStars;
             });
           }
         } catch (e) {
           debugPrint("Drag & drop progress save error: $e");
+          if (mounted) {
+            setState(() {
+              starsCount = previousStars + 1;
+            });
+          }
         }
       }
 
@@ -458,9 +492,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              isUr
-                  ? 'آپ نے سب گن لیا!'
-                  : 'Pip collected all items!',
+              isUr ? 'آپ نے سب گن لیا!' : 'Pip collected all items!',
               style: const TextStyle(
                 fontFamily: 'Nunito Sans',
                 fontSize: 12,
@@ -694,7 +726,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
                 children: [
-                  // Mode Selector Tabs
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -795,8 +826,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // Pip's Mission Banner
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -862,8 +891,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // Drop Zone / Basket Container (DragTarget)
                   DragTarget<int>(
                     onWillAcceptWithDetails: (details) =>
                         !itemStates[details.data] &&
@@ -943,7 +970,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            // Progress Bar
                             ClipRRect(
                               borderRadius: BorderRadius.circular(10),
                               child: LinearProgressIndicator(
@@ -956,7 +982,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            // Basket Box
                             Container(
                               constraints: const BoxConstraints(minHeight: 130),
                               width: double.infinity,
@@ -1012,6 +1037,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                                           child: Text(
                                             challenge.emoji,
                                             style: const TextStyle(fontSize: 20),
+                                            textScaler: TextScaler.noScaling,
                                           ),
                                         ),
                                       ),
@@ -1023,8 +1049,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-
-                  // Draggable Nursery Grass Tray Zone
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -1107,6 +1131,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                                 child: Text(
                                   challenge.emoji,
                                   style: const TextStyle(fontSize: 22),
+                                  textScaler: TextScaler.noScaling,
                                 ),
                               );
 
@@ -1139,6 +1164,7 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                                     child: Text(
                                       challenge.emoji,
                                       style: const TextStyle(fontSize: 26),
+                                      textScaler: TextScaler.noScaling,
                                     ),
                                   ),
                                 ),
@@ -1158,8 +1184,6 @@ class _DragDropCountingScreenState extends State<DragDropCountingScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
-                  // Bottom Action Dock
                   Row(
                     children: [
                       Expanded(

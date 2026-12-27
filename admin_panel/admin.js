@@ -20,6 +20,7 @@ const DEFAULT_QUIZ_ITEMS = [
     questionUr: 'سیب کس حرف سے آتا ہے؟',
     options: ['A', 'B', 'C'],
     correctAnswer: 'A',
+    imagePath: '',
     isAdminItem: false
   },
   {
@@ -34,6 +35,7 @@ const DEFAULT_QUIZ_ITEMS = [
     questionUr: 'کون سا لفظ سیب سے شروع ہوتا ہے؟',
     options: ['Apple', 'Ball', 'Cat'],
     correctAnswer: 'Apple',
+    imagePath: '',
     isAdminItem: false
   },
   {
@@ -48,6 +50,7 @@ const DEFAULT_QUIZ_ITEMS = [
     questionUr: 'ان میں سے الف کون سا ہے؟',
     options: ['ا', 'ب', 'پ'],
     correctAnswer: 'ا',
+    imagePath: '',
     isAdminItem: false
   }
 ];
@@ -242,8 +245,9 @@ function sectionToGrade(sectionVal) {
 }
 
 function formatIslamicAssetPath(raw) {
-  const val = String(raw || '').trim();
+  const val = String(raw || '').trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/');
   if (!val) return '';
+  if (val.startsWith('http://') || val.startsWith('https://')) return val;
   if (val.startsWith('assets/')) return val;
   if (val.startsWith('images/')) return 'assets/' + val;
   return 'assets/images/' + val;
@@ -302,6 +306,7 @@ function normalizeQuizItem(row, index, activeConfig) {
   const fallbackStars = getDefaultStarsForType(itemType, activeConfig);
   const id = String(row.id ?? `q_${index + 1}`).trim();
   const isAdminItem = Boolean(row.isAdminItem || row.is_admin_item || adminOverrideIds.has(id));
+  const rawImg = row.imagePath ?? row.image ?? row.coverImage ?? '';
 
   return {
     id,
@@ -316,6 +321,7 @@ function normalizeQuizItem(row, index, activeConfig) {
     questionEn: String(row.questionEn ?? row.contentEn ?? row.titleEn ?? '').trim(),
     questionUr: String(row.questionUr ?? row.contentUr ?? row.titleUr ?? '').trim(),
     correctAnswer: String(row.correctAnswer ?? row.correct_answer ?? '').trim(),
+    imagePath: formatIslamicAssetPath(rawImg),
     options,
     isAdminItem
   };
@@ -348,9 +354,7 @@ let feedbacks = (JSON.parse(localStorage.getItem(FEEDBACK_KEY)) || defaultFeedba
 
 async function upsertDocToFirestore(collectionName, docId, payload) {
   const db = await waitForFirestoreDb();
-  if (!db) {
-    throw new Error('Firestore DB is not initialized yet.');
-  }
+  if (!db) throw new Error('Firestore DB is not initialized yet.');
   if (typeof db.collection === 'function') {
     await db.collection(collectionName).doc(docId).set(payload, { merge: true });
   } else {
@@ -361,9 +365,7 @@ async function upsertDocToFirestore(collectionName, docId, payload) {
 
 async function deleteDocFromFirestore(collectionName, docId) {
   const db = await waitForFirestoreDb();
-  if (!db) {
-    throw new Error('Firestore DB is not initialized yet.');
-  }
+  if (!db) throw new Error('Firestore DB is not initialized yet.');
   if (typeof db.collection === 'function') {
     await db.collection(collectionName).doc(docId).delete();
   } else {
@@ -399,7 +401,10 @@ async function upsertQuizItemToFirestore(itemId, payload) {
 
 async function deleteQuizItemDocFromFirestore(itemId) {
   if (!itemId) return;
-  if (typeof window.deleteQuizItemFromFirestore === 'function' && window.deleteQuizItemFromFirestore !== deleteQuizItemDocFromFirestore) {
+  if (
+    typeof window.deleteQuizItemFromFirestore === 'function' &&
+    window.deleteQuizItemFromFirestore !== deleteQuizItemDocFromFirestore
+  ) {
     await window.deleteQuizItemFromFirestore(itemId);
     return;
   }
@@ -596,16 +601,8 @@ async function restoreDefaultContent() {
   const defaultIslamicMap = new Map(DEFAULT_ISLAMIC_ITEMS.map((d, idx) => [d.id, normalizeIslamicItem(d, idx)]));
 
   for (const id of adminQuizIds) {
-    try {
-      await deleteQuizItemDocFromFirestore(id);
-    } catch (err) {
-      console.warn('Restore deleteQuizItem failed:', id, err);
-    }
-    try {
-      await deleteIslamicItemFromFirestore(id);
-    } catch (err) {
-      console.warn('Restore deleteIslamicItem failed:', id, err);
-    }
+    try { await deleteQuizItemDocFromFirestore(id); } catch (err) { console.warn('Restore deleteQuizItem failed:', id, err); }
+    try { await deleteIslamicItemFromFirestore(id); } catch (err) { console.warn('Restore deleteIslamicItem failed:', id, err); }
     if (defaultQuizMap.has(id)) {
       try {
         await upsertDocToFirestore(QUIZ_COLLECTION, id, {
@@ -613,9 +610,7 @@ async function restoreDefaultContent() {
           isAdminItem: false,
           updatedAt: new Date().toISOString()
         });
-      } catch (err) {
-        console.warn('Restore upsertQuizItem failed:', id, err);
-      }
+      } catch (err) { console.warn('Restore upsertQuizItem failed:', id, err); }
     }
     if (defaultIslamicMap.has(id)) {
       try {
@@ -624,9 +619,7 @@ async function restoreDefaultContent() {
           isAdminItem: false,
           updatedAt: new Date().toISOString()
         });
-      } catch (err) {
-        console.warn('Restore upsertIslamicItem failed:', id, err);
-      }
+      } catch (err) { console.warn('Restore upsertIslamicItem failed:', id, err); }
     }
   }
 
@@ -765,6 +758,7 @@ function clearQuizForm() {
   const qEnEl = document.getElementById('qEn');
   const qUrEl = document.getElementById('qUr');
   const qOptEl = document.getElementById('qOptions');
+  const qImgEl = document.getElementById('qImage');
   const qOrderEl = document.getElementById('qOrder');
 
   if (qIdEl) qIdEl.value = '';
@@ -776,6 +770,7 @@ function clearQuizForm() {
   if (qEnEl) qEnEl.value = '';
   if (qUrEl) qUrEl.value = '';
   if (qOptEl) qOptEl.value = '';
+  if (qImgEl) qImgEl.value = '';
   if (qOrderEl) qOrderEl.value = String((config.quizItems.length || 0) + 1);
 }
 
@@ -787,6 +782,7 @@ async function saveQuiz() {
   const ageEl = document.getElementById('qAgeGroup');
   const subEl = document.getElementById('qSubModule');
   const typeEl = document.getElementById('qType');
+  const imgEl = document.getElementById('qImage');
   const orderEl = document.getElementById('qOrder');
   const itemType = typeEl ? typeEl.value : 'quiz';
 
@@ -803,6 +799,7 @@ async function saveQuiz() {
     questionEn: document.getElementById('qEn').value.trim(),
     questionUr: document.getElementById('qUr').value.trim(),
     correctAnswer: document.getElementById('qCorrect').value.trim(),
+    imagePath: imgEl ? imgEl.value.trim() : '',
     options: document.getElementById('qOptions').value.split(',').map(s => s.trim()).filter(Boolean),
     isAdminItem: true
   }, config.quizItems.length, config);
@@ -831,16 +828,11 @@ function editQuiz(id) {
   if (!q) return;
   document.getElementById('qId').value = q.id;
   document.getElementById('qModId').value = q.moduleId;
-  if (document.getElementById('qAgeGroup')) {
-    document.getElementById('qAgeGroup').value = q.ageGroup || '3-4';
-  }
+  if (document.getElementById('qAgeGroup')) document.getElementById('qAgeGroup').value = q.ageGroup || '3-4';
   syncScreenDropdownByModule(q.subModule);
-  if (document.getElementById('qType')) {
-    document.getElementById('qType').value = q.itemType || 'quiz';
-  }
-  if (document.getElementById('qOrder')) {
-    document.getElementById('qOrder').value = q.order || 1;
-  }
+  if (document.getElementById('qType')) document.getElementById('qType').value = q.itemType || 'quiz';
+  if (document.getElementById('qOrder')) document.getElementById('qOrder').value = q.order || 1;
+  if (document.getElementById('qImage')) document.getElementById('qImage').value = q.imagePath || '';
   document.getElementById('qEn').value = q.questionEn || '';
   document.getElementById('qUr').value = q.questionUr || '';
   document.getElementById('qCorrect').value = q.correctAnswer || '';
@@ -955,9 +947,7 @@ function editIslamic(id) {
   const section = normalizeSectionValue(item.section, item.grade);
   document.getElementById('islId').value = item.id;
   document.getElementById('islCategory').value = item.category;
-  if (document.getElementById('islSection')) {
-    document.getElementById('islSection').value = section;
-  }
+  if (document.getElementById('islSection')) document.getElementById('islSection').value = section;
   document.getElementById('islArabic').value = item.arabic;
   document.getElementById('islEn').value = item.titleEn;
   document.getElementById('islUr').value = item.titleUr;
@@ -1011,11 +1001,7 @@ async function saveProgressRecord() {
     completedItems: existing && Array.isArray(existing.completedItems) ? existing.completedItems : []
   };
 
-  try {
-    await syncProgressRecordToFirestore(rec);
-  } catch (err) {
-    console.error('Firestore saveProgressRecord error:', err);
-  }
+  try { await syncProgressRecordToFirestore(rec); } catch (err) { console.error('Firestore saveProgressRecord error:', err); }
 
   const idx = config.progressRecords.findIndex(r => r.name.toLowerCase() === name.toLowerCase());
   if (idx >= 0) config.progressRecords[idx] = rec;
@@ -1037,11 +1023,7 @@ function editProgressRecord(name) {
 async function deleteProgressRecord(name) {
   const rec = config.progressRecords.find(r => String(r.name) === String(name) || String(r.id) === String(name));
   const docId = rec?.id || slugifyDocId(name);
-  try {
-    await deleteDocFromFirestore(PROGRESS_COLLECTION, docId);
-  } catch (err) {
-    console.error('Firestore deleteProgressRecord error:', err);
-  }
+  try { await deleteDocFromFirestore(PROGRESS_COLLECTION, docId); } catch (err) { console.error('Firestore deleteProgressRecord error:', err); }
   config.progressRecords = config.progressRecords.filter(r => String(r.name) !== String(name) && String(r.id) !== String(name));
   persist();
   notify('Learner record deleted');
@@ -1077,11 +1059,7 @@ function importConfig(e) {
       if (Array.isArray(parsed)) {
         const first = parsed[0] || {};
         if ('name' in first && ('class_program' in first || 'parent_id' in first)) {
-          parsed.forEach(c => {
-            if (c.id !== undefined && c.name) {
-              childrenMap[String(c.id)] = String(c.name);
-            }
-          });
+          parsed.forEach(c => { if (c.id !== undefined && c.name) childrenMap[String(c.id)] = String(c.name); });
           config.progressRecords = config.progressRecords.map(normalizeProgressItem);
           persist();
           notify('Children list imported & names matched!');
@@ -1113,9 +1091,7 @@ function importConfig(e) {
         islamicItems: Array.isArray(parsed.islamicItems) ? parsed.islamicItems.map(normalizeIslamicItem) : [],
         progressRecords: Array.isArray(parsed.progressRecords) ? parsed.progressRecords.map(normalizeProgressItem) : []
       };
-      if (Array.isArray(parsed.feedbacks)) {
-        feedbacks = parsed.feedbacks.map(normalizeFeedbackItem);
-      }
+      if (Array.isArray(parsed.feedbacks)) feedbacks = parsed.feedbacks.map(normalizeFeedbackItem);
       persist();
       notify('Config imported successfully!');
     } catch {
@@ -1174,12 +1150,8 @@ function renderProgressTable() {
   const starsEl = document.getElementById('statTotalStars');
   const lessonsEl = document.getElementById('statTotalLessons');
   if (learnersEl) learnersEl.textContent = String(rows.length);
-  if (starsEl) {
-    starsEl.textContent = String(rows.reduce((sum, r) => sum + (parseInt(r.stars, 10) || 0), 0));
-  }
-  if (lessonsEl) {
-    lessonsEl.textContent = String(rows.reduce((sum, r) => sum + (parseInt(r.lessons, 10) || 0), 0));
-  }
+  if (starsEl) starsEl.textContent = String(rows.reduce((sum, r) => sum + (parseInt(r.stars, 10) || 0), 0));
+  if (lessonsEl) lessonsEl.textContent = String(rows.reduce((sum, r) => sum + (parseInt(r.lessons, 10) || 0), 0));
 
   progressTableEl.innerHTML = rows.map(r => {
     const safeName = String(r.name).replace(/'/g, "\\'");
@@ -1271,6 +1243,8 @@ function renderAll() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  const qModEl = document.getElementById('qModId');
+  if (qModEl) qModEl.addEventListener('change', () => syncScreenDropdownByModule());
   syncScreenDropdownByModule();
   renderAll();
   setTimeout(() => {

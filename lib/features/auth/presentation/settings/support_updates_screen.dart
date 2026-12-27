@@ -323,20 +323,32 @@ class SupportUpdatesController {
     bool syncedOnline = false;
 
     try {
+      final scanner = AdminContentScan.instance;
+      final previousRevision = scanner.syncRevision.value;
+
       if (onSyncUpdates != null) {
         customMsg = await onSyncUpdates();
-        // Callback ke baad bhi listeners ko notify karne ke liye syncRevision increment check
-        if (AdminContentScan.instance.lastSyncStatus.value == null) {
-          AdminContentScan.instance.syncRevision.value++;
+        final bumpedByCallback = scanner.syncRevision.value > previousRevision;
+
+        if (!bumpedByCallback) {
+          syncedOnline = await scanner.forceSyncFromSettings(preferServer: true);
+          customMsg = scanner.lastSyncStatus.value ?? customMsg;
+          if (scanner.syncRevision.value == previousRevision) {
+            scanner.syncRevision.value++;
+          }
+        } else {
+          syncedOnline = true;
         }
       } else {
-        syncedOnline = await AdminContentScan.instance.forceSyncFromSettings(
-          preferServer: true,
-        );
-        customMsg = AdminContentScan.instance.lastSyncStatus.value;
+        syncedOnline = await scanner.forceSyncFromSettings(preferServer: true);
+        customMsg = scanner.lastSyncStatus.value;
+        if (scanner.syncRevision.value == previousRevision) {
+          scanner.syncRevision.value++;
+        }
       }
     } catch (e) {
       debugPrint('SupportUpdatesController.checkUpdates error: $e');
+      AdminContentScan.instance.syncRevision.value++;
       customMsg = null;
     }
 

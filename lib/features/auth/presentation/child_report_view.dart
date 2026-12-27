@@ -31,12 +31,14 @@ class _ChildReportViewState extends State<ChildReportView>
     with WidgetsBindingObserver {
   Future<db_helper.ChildReportData>? _reportFuture;
   db_helper.ChildReportData? _latestReportData;
+  int? _allTimeStars;
   int? _resolvedChildId;
   late String _todayDate;
   late String _selectedDate;
   List<String> _pastDates = <String>[];
   bool _isLoadingReport = true;
   bool _isExportingPdf = false;
+  bool _didInitialDependenciesRun = false;
 
   @override
   void initState() {
@@ -47,6 +49,18 @@ class _ChildReportViewState extends State<ChildReportView>
     _pastDates = <String>[];
     _reportFuture = _fetchReportForCurrentChild(_selectedDate);
     _loadReport();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didInitialDependenciesRun) {
+      _didInitialDependenciesRun = true;
+      return;
+    }
+    if (mounted) {
+      _loadReport(targetDate: _selectedDate);
+    }
   }
 
   @override
@@ -130,8 +144,12 @@ class _ChildReportViewState extends State<ChildReportView>
     );
 
     db_helper.ChildReportData? resolvedData;
+    int? resolvedAllTimeStars;
     try {
       resolvedData = await future;
+      final allTimeReport = await db_helper.DatabaseHelper.instance
+          .getReportForChild(childId);
+      resolvedAllTimeStars = allTimeReport.totalStars;
     } catch (_) {
       resolvedData = null;
     }
@@ -144,6 +162,9 @@ class _ChildReportViewState extends State<ChildReportView>
       _reportFuture = future;
       if (resolvedData != null) {
         _latestReportData = resolvedData;
+      }
+      if (resolvedAllTimeStars != null) {
+        _allTimeStars = resolvedAllTimeStars;
       }
       _isLoadingReport = false;
     });
@@ -186,6 +207,8 @@ class _ChildReportViewState extends State<ChildReportView>
       const MapEntry('moral_stories', 'Moral Stories (Stories with Moral Lessons)'),
     ];
 
+    final effectiveStars = _allTimeStars ?? report.totalStars;
+
     final lines = <String>[
       'WONDERKIDS DAILY LEARNING REPORT',
       'Report Date: $reportDate',
@@ -194,7 +217,7 @@ class _ChildReportViewState extends State<ChildReportView>
       'Child Name : $childName (ID: $childId)',
       'Age & Class: Ages $age | $className',
       'Milestone  : ${report.overallMilestonePercent}% (${report.modulesCleared}/${report.totalModules} Modules Cleared)',
-      'Stars Won  : ${report.totalStars} | Badges: ${report.badgesWon} | Time: ${report.totalMinutes}m',
+      'Stars Won  : $effectiveStars | Badges: ${report.badgesWon} | Time: ${report.totalMinutes}m',
       '------------------------------------------------------------',
       'SUBJECT MASTERY BREAKDOWN ($reportDate):',
     ];
@@ -368,7 +391,6 @@ class _ChildReportViewState extends State<ChildReportView>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Left: Back Arrow + Stacked "WonderKids" (Blue) & "Progress Report" (Bold Black)
           InkWell(
             onTap: _handleBackPress,
             borderRadius: BorderRadius.circular(20),
@@ -409,8 +431,6 @@ class _ChildReportViewState extends State<ChildReportView>
             ),
           ),
           const SizedBox(width: 8),
-
-          // Right: Present/Today Date + Past Dates Dropdown
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -426,9 +446,7 @@ class _ChildReportViewState extends State<ChildReportView>
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Text(
-                    widget.isUrdu
-                        ? 'آج: $_todayDate'
-                        : 'Today: $_todayDate',
+                    widget.isUrdu ? 'آج: $_todayDate' : 'Today: $_todayDate',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -598,8 +616,8 @@ class _ChildReportViewState extends State<ChildReportView>
           final double milestoneValue = report?.overallMilestoneFraction ?? 0.0;
           final int modulesCleared = report?.modulesCleared ?? 0;
           final int totalModules = report?.totalModules ?? 22;
-          final int starsEarned = report?.totalStars ?? 0;
-          final int badgesWon = report?.badgesWon ?? 0;
+          final int starsEarned = _allTimeStars ?? report?.totalStars ?? 0;
+          final int badgesWon = starsEarned ~/ 10;
           final int totalMinutes = report?.totalMinutes ?? 0;
           final Map<String, db_helper.SubjectMasterySummary> bySubject =
               report?.bySubject ?? const {};
@@ -625,7 +643,6 @@ class _ChildReportViewState extends State<ChildReportView>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildTopHeaderBar(),
-
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -684,8 +701,6 @@ class _ChildReportViewState extends State<ChildReportView>
                         ],
                       ),
                       const SizedBox(height: 16),
-
-                      // Milestone Gauge
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -761,8 +776,6 @@ class _ChildReportViewState extends State<ChildReportView>
                         ),
                       ),
                       const SizedBox(height: 12),
-
-                      // 3 Metric Tiles
                       Row(
                         children: [
                           Expanded(
@@ -877,8 +890,6 @@ class _ChildReportViewState extends State<ChildReportView>
                   ),
                 ),
                 const SizedBox(height: 20),
-
-                // Subject Mastery Title
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -902,8 +913,6 @@ class _ChildReportViewState extends State<ChildReportView>
                   ],
                 ),
                 const SizedBox(height: 10),
-
-                // 7 Core App Modules Progress List
                 _buildSubjectCard(
                   '🔤',
                   widget.isUrdu ? 'انگریزی' : 'English',
@@ -979,9 +988,7 @@ class _ChildReportViewState extends State<ChildReportView>
                   const Color(0xFFE4E2DD),
                   const Color(0xFF006689),
                 ),
-
                 const SizedBox(height: 16),
-
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
